@@ -501,8 +501,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         install_translation_model()
         return 0
 
-    metadata_outputs = _existing_yearly_outputs(args.output)
-    translation_outputs = _existing_yearly_outputs(args.translation_output)
+    selected_years = range(args.start_date.year, args.end_date.year + 1)
+    metadata_outputs = {
+        year: path
+        for year, path in _existing_yearly_outputs(args.output).items()
+        if year in selected_years
+    }
+    translation_outputs = {
+        year: path
+        for year, path in _existing_yearly_outputs(args.translation_output).items()
+        if year in selected_years
+    }
     if not args.urls_only and not args.resume:
         for base_path, outputs, option in (
             (args.output, metadata_outputs, "--output"),
@@ -515,7 +524,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "or pass --resume."
                 )
     if args.resume:
-        for base_path in (args.output, args.translation_output):
+        for base_path, option in (
+            (args.output, "--output"),
+            (args.translation_output, "--translation-output"),
+        ):
             if base_path.exists():
                 raise ValueError(
                     f"{base_path} is a legacy single-file output. {option} now "

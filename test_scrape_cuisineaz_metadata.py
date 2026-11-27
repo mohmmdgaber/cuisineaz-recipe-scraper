@@ -17,7 +17,7 @@ from scrape_cuisineaz_metadata import (
     _pending_records_for_date_range,
     discover_recipe_urls,
 )
-from cuisineaz_config import URL_INVENTORY_FIELDS
+from cuisineaz_config import FIELDS, TRANSLATION_FIELDS, URL_INVENTORY_FIELDS
 
 
 class _StubFetcher:
@@ -125,6 +125,62 @@ class CuisineAZMetadataTests(unittest.TestCase):
                 translated_row = translated_rows[0]
                 self.assertEqual(metadata_row["sitemap_lastmod"][:4], str(year))
                 self.assertEqual(translated_row["title"], "EN:Soupe")
+
+    def test_existing_other_year_outputs_do_not_block_selected_year(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output_dir = root / "scrapped"
+            output_dir.mkdir()
+            metadata_2019 = output_dir / "metadata_2019.csv"
+            translation_2019 = output_dir / "english_2019.csv"
+            for path, fields in (
+                (metadata_2019, FIELDS),
+                (translation_2019, TRANSLATION_FIELDS),
+            ):
+                with path.open("w", newline="", encoding="utf-8") as file:
+                    csv.writer(file).writerow(fields)
+
+            urls_path = root / "urls.csv"
+            with urls_path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(file, fieldnames=URL_INVENTORY_FIELDS)
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "url": "https://www.cuisineaz.com/recettes/2018.aspx",
+                        "sitemap_lastmod": "2018-04-01",
+                        "sitemap_url": "sitemap.xml",
+                        "scraped": "no",
+                        "scrape_status": "",
+                    }
+                )
+
+            robots = RobotFileParser()
+            robots.parse(["User-agent: *", "Allow: /"])
+            options = [
+                "--start-date",
+                "2018-01-01",
+                "--end-date",
+                "2018-12-31",
+                "--urls-input",
+                str(urls_path),
+                "--output",
+                str(output_dir / "metadata.csv"),
+                "--translation-output",
+                str(output_dir / "english.csv"),
+                "--confirm-large-scan",
+            ]
+            with (
+                patch.object(scraper, "_Fetcher", _StubScrapeFetcher),
+                patch.object(scraper, "_load_robots", return_value=robots),
+                patch.object(scraper, "LocalTranslator", _StubTranslator),
+            ):
+                result = scraper.main(options)
+
+            self.assertEqual(result, 0)
+            self.assertTrue((output_dir / "metadata_2018.csv").exists())
+            self.assertTrue((output_dir / "english_2018.csv").exists())
+            self.assertEqual(metadata_2019.read_text(encoding="utf-8").count("\n"), 1)
+            self.assertEqual(translation_2019.read_text(encoding="utf-8").count("\n"), 1)
 
     def test_date_range_selects_urls_by_inclusive_sitemap_lastmod(self) -> None:
         records = [
