@@ -62,3 +62,23 @@ python CuisineAZ/scrape_cuisineaz_metadata.py \
 Keep the existing yearly output files when resuming. If the run reports that
 completed inventory rows are missing from the yearly metadata output, restore
 that output or refresh the corresponding inventory rows before retrying.
+
+## Build the ingredient dataset
+
+After scraping, run the ingredient processor separately:
+
+```bash
+python CuisineAZ/cuisineaz_ingredients.py
+```
+
+It reads the yearly French metadata CSVs in `CuisineAZ/scrapped/`, writes one
+row per ingredient to `CuisineAZ/scrapped/ingredients.csv`, and adds an
+`ingredient_pairs` column to each yearly French metadata file. Each pair is
+stored as a JSON two-item array: `[amount, tokenized_item]`. For example:
+`[["400 ml", "eau"], ["", "orange"]]`.
+
+Recognized metric mass and volume amounts are normalized to grams or
+millilitres (`kg`/`g`/`mg` and `l`/`cl`/`ml`). Other quantities are not
+converted; their original text remains available in `ingredients.csv`, and
+their pair amount is empty. The processor does not modify the English
+translation CSVs and can be rerun to rebuild the dataset and pair column.
