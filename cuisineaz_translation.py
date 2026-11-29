@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import unicodedata
 from pathlib import Path
 from queue import Full, Queue
 from threading import Thread
@@ -103,6 +104,49 @@ class LocalTranslator:
 
     def translate(self, text: str) -> str:
         return self._translation.translate(text)
+
+
+_INGREDIENT_TRANSLATIONS = {
+    "nid vermicelle de riz": "rice vermicelli nest",
+    "vermicelle de riz": "rice noodles",
+    "vermicelles de riz": "rice noodles",
+    "paquet vermicelle de soja": "packet of soy vermicelli",
+    "vermicelle de soja": "soy vermicelli",
+    "paquet vermicelle chinois": "packet of Chinese vermicelli",
+    "vermicelle chinois": "Chinese vermicelli",
+    "vermicelle cru": "uncooked vermicelli",
+    "vermicelle de chocolat": "chocolate sprinkles",
+    "vermicelle chocolat": "chocolate sprinkles",
+    "paquet vermicelle": "packet of vermicelli",
+    "nouille transparente (vermicelle)": "transparent noodles (vermicelli)",
+    "vermicelle fin ou cheveu d'ange": "thin vermicelli or angel hair pasta",
+    "vermicelle": "vermicelli",
+    "vermicelles": "vermicelli",
+}
+
+
+def _ingredient_translation_key(text: str) -> str:
+    normalized = (
+        unicodedata.normalize("NFKD", text)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+    )
+    return " ".join(normalized.casefold().split())
+
+
+class IngredientTranslator:
+    def __init__(self, translate: Callable[[str], str] | None = None) -> None:
+        self._translate = (
+            translate if translate is not None else LocalTranslator().translate
+        )
+
+    def translate(self, text: str) -> str:
+        glossary_translation = _INGREDIENT_TRANSLATIONS.get(
+            _ingredient_translation_key(text)
+        )
+        if glossary_translation is not None:
+            return glossary_translation
+        return self._translate(text)
 
 
 class TranslationWriter:

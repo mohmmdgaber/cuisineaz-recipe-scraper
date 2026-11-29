@@ -75,10 +75,61 @@ It reads the yearly French metadata CSVs in `CuisineAZ/scrapped/`, writes one
 row per ingredient to `CuisineAZ/scrapped/ingredients.csv`, and adds an
 `ingredient_pairs` column to each yearly French metadata file. Each pair is
 stored as a JSON two-item array: `[amount, tokenized_item]`. For example:
-`[["400 ml", "eau"], ["", "orange"]]`.
+`[["400 ml", "eau"], ["1 piece", "orange"]]`.
 
 Recognized metric mass and volume amounts are normalized to grams or
-millilitres (`kg`/`g`/`mg` and `l`/`cl`/`ml`). Other quantities are not
-converted; their original text remains available in `ingredients.csv`, and
-their pair amount is empty. The processor does not modify the English
-translation CSVs and can be rerun to rebuild the dataset and pair column.
+millilitres (`kg`/`g`/`mg` and `l`/`cl`/`ml`). Tablespoons and teaspoons are
+converted using 15 ml per tablespoon and 5 ml per teaspoon; unqualified counted
+ingredients are recorded in pieces. Other quantities are not converted; their
+original text remains available in `ingredients.csv`.
+`tokenized_item_translation` uses a local culinary glossary for known ingredient
+phrases, then falls back to the local Argos French-to-English model. Add reviewed
+phrase corrections to `cuisineaz_translation.py`; for example, both forms of
+`vermicelle(s) de riz` are translated as `rice noodles`, and the common
+`nid vermicelle de riz` phrase is translated as `rice vermicelli nest`.
+
+The processor also looks up each item in the project-root
+`grocery_prices_eur.csv` and adds `cost_eur`, `cost_status`,
+`matched_price_category`, and `matched_price_date`. It uses the most recent
+price date for a category and the median when that category has multiple
+observations on the same date. Names are fuzzy-matched conservatively; ambiguous
+or unmatched items have a blank cost. Costs are calculated only when ingredient
+and price units are compatible: grams with price per kilogram, millilitres with
+price per litre, or pieces with price per unit. Spoon measures convert to
+millilitres, but are not converted to grams without ingredient-specific density
+data. The processor does not modify the English recipe translation CSVs and can
+be rerun to rebuild the dataset and pair column.
+
+Run `python extract_grocery_prices.py` from the project root to export category
+prices to `grocery_prices_eur.csv` and EUR product observations to
+`grocery_products_eur.csv`. The category-price CSV also includes product
+observations whenever the product name has a clear package size. Their
+unit prices are normalized to euros per kilogram or litre, and the package size
+is removed from the title for ingredient matching. For example, the 250 g
+mascarpone product is exported as a per-kilogram price. Product rows remain in
+the separate product CSV even when their package size is unknown. The ingredient
+processor can use product-name matches when no category price matches; this
+increases coverage but can introduce false matches for branded or processed
+products, so check the `matched_price_source` column in `ingredients.csv` when
+reviewing product-derived costs.
+
+To add ingredient costs to each yearly French recipe metadata row, run this
+from the project root after rebuilding `ingredients.csv`:
+
+```bash
+./.conda/bin/python CuisineAZ/cuisineaz_recipe_costs.py
+```
+
+The script adds `ingredient_cost_tuples`, `ingredient_price_match_pct`,
+`main_ingredient_type`, `main_ingredient_tuple`, and
+`total_ingredient_cost_eur`. The first column is a JSON list of
+`[tokenized_item, amount, cost_eur]` arrays; unmatched costs are `null`. The
+percentage is the share of ingredient rows with `cost_status=matched`. The
+main ingredient is the highest-cost price-matched item. Its tuple is a JSON
+array of `[tokenized_item, amount, cost_eur]`; the type is assigned from food
+families such as meat, fish/seafood, vegetables, fruit, dairy/eggs, and
+grains/legumes. If no ingredient has a matched price, the type is `unknown
+dish` and the tuple is empty. The total sums matched ingredient costs only, so
+it is a partial subtotal when the percentage is below 100%. Recipes with no
+ingredient rows have blank percentage and total fields. English translation
+CSVs are not changed.
