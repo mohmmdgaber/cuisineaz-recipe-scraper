@@ -1,0 +1,26 @@
+% OWNER (per task sheet): Muhammed -- "Technicality section, mining hardships,
+% site of choice" (use recipe_site_sitemap_statistics.csv from the GitHub repo
+% to show the alternative sites considered and why CuisineAZ was chosen).
+\section{Data and Methodology}
+\label{sec:DataMethodology}
+
+\subsection{Site Selection}
+% TODO: Why CuisineAZ over the other candidate sites in
+% recipe_site_sitemap_statistics.csv (access, sitemap coverage, language,
+% robots.txt, etc.).
+
+\subsection{Data Collection}
+% TODO: Scraper overview -- sitemap-based discovery, JSON-LD recipe metadata,
+% per-year inventory (years scraped: 2020 - Debasis, 2021 - Subash,
+% 2023 - John), robots.txt compliance, rate limiting.
+
+\subsection{Known Data Caveats}
+% TODO: Document the sitemap lastmod vs. datePublished distinction -- the
+% per-year output files are bucketed by sitemap lastmod, not true publish
+% date. Note the 2021 bulk-update window (most entries clustered in a few
+% weeks in Jul-Aug 2021) and how the group decided to handle it (filtered,
+% footnoted, or analyzed separately using datePublished).
+
+\subsection{Ingredient Processing}
+% TODO: Tokenization, categorization method, and (once built) the ingredient
+% cost calculation (task 6) -- grocery_prices_eur.csv / extract_grocery_prices.py.

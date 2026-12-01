@@ -1,0 +1,111 @@
+% Template adapted from the group's prior WFI project paper (GTSRB, SS 2026).
+% Fill in every [PLACEHOLDER] before submitting.
+\documentclass[10pt,a4paper]{article}
+\usepackage[colorlinks=true, citecolor=blue]{hyperref}
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{amsmath}        % mathematic formulas
+\usepackage[nohyperlinks]{acronym}
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\usepackage{csquotes}
+\usepackage{float}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{ragged2e}
+\usepackage{longtable}
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily, breaklines = true}
+\usepackage[nottoc]{tocbibind}
+\usepackage{verbatim}
+\usepackage[expansion=false]{microtype}
+\usepackage{cleveref}
+\usepackage{siunitx}
+\usepackage{multirow}
+\usepackage{amssymb}
+\usepackage{natbib}
+
+\def\keywords{\vspace{.1em}{\textit{Keywords}:\,\relax}}
+\def\endkeywords{\par}
+
+\begin{document}
+
+\begin{titlepage}
+	\centering
+	\includegraphics[width=0.5\textwidth]{Uni_Logo.png}\par\vspace{1cm}
+	\vspace{1cm}
+	{\huge\bfseries [PROJECT TITLE -- sharpened research question goes here]\par}
+	\vspace{1cm}
+	{\bfseries Project Paper\par}
+	{Webscraping \& Textual Analysis\par}
+	\vspace{1cm}
+
+submitted by \\[2ex]
+
+\begin{tabular}{@{} l p{10cm} @{}}
+\textbf{Authors:} & Debasis [Surname], Subash Hamal, John [Surname], Muhammed [Surname] \\[1ex]
+\textbf{Matriculation Numbers:} & [Debasis], 11070717 (Subash), [John], [Muhammed] \\[1ex]
+\textbf{E-Mail:} & Debasis.[Surname]@stud.ku.de, \\
+                 & Subash.Hamal@stud.ku.de, \\
+                 & John.[Surname]@stud.ku.de, \\
+                 & Muhammed.[Surname]@stud.ku.de \\[1ex]
+\textbf{Semester:} & [SEMESTER] \\[1ex]
+\textbf{Place:} & Ingolstadt \\[1ex]
+\textbf{Assessors:} & [PROFESSOR NAME] \newline WFI - Ingolstadt School of Management \\
+\end{tabular}
+
+\vfill
+
+\begin{center}
+    \textbf{\large \today}
+\end{center}
+
+\end{titlepage}
+
+\begin{abstract}
+\thispagestyle{empty}
+    \noindent [Abstract placeholder -- max ~250 words. State: the data source, what you investigated (recipe/ingredient patterns across COVID-19 and recession periods), the method, and the headline finding. Write this last, once the rest of the paper is drafted.]
+
+\begin{small}
+\begin{keywords}
+[keyword one]; [keyword two]; [keyword three]
+\end{keywords}
+\end{small}
+\end{abstract}
+
+\pagenumbering{Roman}
+\newpage
+\tableofcontents
+\setcounter{page}{0}
+\newpage
+\listoffigures
+\newpage
+\listoftables
+\newpage
+
+\input{Chapters/01_list_of_abbreviations}
+\newpage
+\pagenumbering{arabic}
+\input{Chapters/02_introduction}
+\newpage
+\input{Chapters/03_literature_review}
+\newpage
+\input{Chapters/04_data_and_methodology}
+\newpage
+\input{Chapters/05_results}
+\newpage
+\input{Chapters/06_discussion}
+\newpage
+\input{Chapters/07_conclusion}
+\newpage
+\input{Chapters/08_affidavit}
+\newpage
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
