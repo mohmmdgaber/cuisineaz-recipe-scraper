@@ -96,7 +96,8 @@ except urllib.error.URLError:
 !ollama pull qwen2.5:3b
 
 10. Colab cell: run the matcher. The CSV and its interruption checkpoint are
-   written to Drive, so rerun this same command if Colab stops unexpectedly.
+   written directly to Drive, so they survive runtime deletion. Rerun this
+   same command if Colab stops unexpectedly.
 
 !python /content/cuisineaz-recipe-scraper/cuisineaz_local_matcher.py \
   --model qwen2.5:3b \
@@ -120,3 +121,8 @@ If it reports 100% CPU, Ollama did not offload this model to the GPU.
 12. Review ai_ingredient_match_suggestions.csv in Drive. Suggestions are
     unapproved by default. Only approve exact/equivalent matches that you have
     manually checked.
+
+13. Optional Colab shell cell: confirm the output is present in Drive. No
+    separate upload/copy is needed because --output above points to Drive.
+
+!test -s /content/drive/MyDrive/RecipeMatcher/ai_ingredient_match_suggestions.csv && echo "Suggestions are saved in Google Drive."
