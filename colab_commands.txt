@@ -4,9 +4,9 @@ CuisineAZ ingredient matcher on Google Colab
 This guide runs the Ollama matcher on a Colab GPU and keeps its output and
 resume checkpoint in Google Drive.
 
-After the current source changes are pushed, the GitHub repository will contain
-the matcher and its required Python modules. Only the local input datasets need
-to be uploaded to Google Drive.
+The GitHub repository is private. Colab can clone the matcher source directly
+using a read-only GitHub token stored in Colab Secrets. You only need to upload
+the local input datasets to Google Drive; do not upload the source files.
 
 1. In Colab, select Runtime > Change runtime type > T4 GPU (or another GPU).
 
@@ -18,16 +18,59 @@ to be uploaded to Google Drive.
 
    Use the current local ingredients.csv and grocery_prices_eur.csv files.
 
+   Create a fine-grained personal access token in GitHub Settings >
+   Developer settings > Personal access tokens > Fine-grained tokens. Restrict
+   it to this repository, grant Contents read-only access, and set an
+   expiration. In Colab's Secrets panel (key icon), add a secret named
+   GITHUB_TOKEN and enable notebook access. Never paste the token into
+   notebook code, output, or a Git URL.
+
 3. First Colab Python cell: mount Drive.
 
 from google.colab import drive
 drive.mount("/content/drive")
 
-4. Colab shell cell: clone the repository after the source changes have been
-   pushed.
+4. Colab Python cell: clone the private repository directly. The token is sent
+   to Git only through a temporary process environment setting; it is not saved
+   in the clone URL or repository configuration.
 
-!mkdir -p /content/recipe_project
-!git clone https://github.com/mohmmdgaber/cuisineaz-recipe-scraper.git /content/recipe_project/CuisineAZ
+import base64
+import os
+import subprocess
+from google.colab import userdata
+
+github_token = userdata.get("GITHUB_TOKEN")
+if not github_token:
+    raise RuntimeError(
+        "Add GITHUB_TOKEN in Colab Secrets and enable notebook access."
+    )
+
+git_environment = os.environ.copy()
+git_environment.update(
+    {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": (
+            "AUTHORIZATION: basic "
+            + base64.b64encode(
+                f"x-access-token:{github_token}".encode("utf-8")
+            ).decode("ascii")
+        ),
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+)
+os.makedirs("/content/recipe_project", exist_ok=True)
+subprocess.run(
+    [
+        "git",
+        "clone",
+        "https://github.com/mohmmdgaber/cuisineaz-recipe-scraper.git",
+        "/content/recipe_project/CuisineAZ",
+    ],
+    check=True,
+    env=git_environment,
+)
+del git_environment, github_token
 
 5. Colab Python cell: stage the input data on the VM.
 
