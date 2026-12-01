@@ -5,18 +5,20 @@ This guide runs the Ollama matcher on a Colab GPU and keeps its output and
 resume checkpoint in Google Drive.
 
 The GitHub repository is private. Colab can clone the matcher source directly
-using a read-only GitHub token stored in Colab Secrets. You only need to upload
-the local input datasets to Google Drive; do not upload the source files.
+using a read-only GitHub token stored in Colab Secrets. The repository already
+contains `scrapped/ingredients.csv`; only the grocery price CSV must be uploaded
+to Google Drive. The clone uses the committed ingredients file, not any newer
+local edits that have not been pushed.
 
 1. In Colab, select Runtime > Change runtime type > T4 GPU (or another GPU).
 
-2. Upload/copy these data files into this Google Drive layout:
+2. Upload/copy the grocery price CSV into this Google Drive location:
 
    MyDrive/RecipeMatcher/
      grocery_prices_eur.csv
-     ingredients.csv
 
-   Use the current local ingredients.csv and grocery_prices_eur.csv files.
+   `grocery_prices_eur.csv` is not included in the repository. The matcher will
+   read `CuisineAZ/scrapped/ingredients.csv` directly from the cloned repository.
 
    Create a fine-grained personal access token in GitHub Settings >
    Developer settings > Personal access tokens > Fine-grained tokens. Restrict
@@ -81,7 +83,6 @@ drive_project = Path("/content/drive/MyDrive/RecipeMatcher")
 project = Path("/content/recipe_project")
 required_files = [
     "grocery_prices_eur.csv",
-    "ingredients.csv",
 ]
 missing = [name for name in required_files if not (drive_project / name).is_file()]
 if missing:
@@ -93,9 +94,6 @@ shutil.copy2(
     drive_project / "grocery_prices_eur.csv",
     project / "grocery_prices_eur.csv",
 )
-ingredient_destination = project / "CuisineAZ/scrapped/ingredients.csv"
-ingredient_destination.parent.mkdir(parents=True, exist_ok=True)
-shutil.copy2(drive_project / "ingredients.csv", ingredient_destination)
 
 The matching code uses Python's standard library; no pip packages are
 required for this command. CuisineAZ/requirements.txt contains dependencies
