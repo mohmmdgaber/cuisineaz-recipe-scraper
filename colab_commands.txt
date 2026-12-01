@@ -4,11 +4,11 @@ CuisineAZ ingredient matcher on Google Colab
 This guide runs the Ollama matcher on a Colab GPU and keeps its output and
 resume checkpoint in Google Drive.
 
-The GitHub repository is private. Colab can clone the matcher source directly
-using a read-only GitHub token stored in Colab Secrets. The repository already
-contains `scrapped/ingredients.csv`; only the grocery price CSV must be uploaded
-to Google Drive. The clone uses the committed ingredients file, not any newer
-local edits that have not been pushed.
+The GitHub repository is public. These steps assume it is already cloned at
+`/content/cuisineaz-recipe-scraper`. The clone includes the committed
+`scrapped/ingredients.csv`; only the grocery price CSV must be provided
+separately because it is not in the repository. The clone uses the committed
+ingredients file, not any newer local edits that have not been pushed.
 
 1. In Colab, select Runtime > Change runtime type > T4 GPU (or another GPU).
 
@@ -18,82 +18,33 @@ local edits that have not been pushed.
      grocery_prices_eur.csv
 
    `grocery_prices_eur.csv` is not included in the repository. The matcher will
-   read `CuisineAZ/scrapped/ingredients.csv` directly from the cloned repository.
-
-   Create a fine-grained personal access token in GitHub Settings >
-   Developer settings > Personal access tokens > Fine-grained tokens. Restrict
-   it to this repository, grant Contents read-only access, and set an
-   expiration. In Colab's Secrets panel (key icon), add a secret named
-   GITHUB_TOKEN and enable notebook access. Never paste the token into
-   notebook code, output, or a Git URL.
+   read `scrapped/ingredients.csv` directly from the cloned repository.
 
 3. First Colab Python cell: mount Drive.
 
 from google.colab import drive
 drive.mount("/content/drive")
 
-4. Colab Python cell: clone the private repository directly. The token is sent
-   to Git only through a temporary process environment setting; it is not saved
-   in the clone URL or repository configuration.
-
-import base64
-import os
-import subprocess
-from google.colab import userdata
-
-github_token = userdata.get("GITHUB_TOKEN")
-if not github_token:
-    raise RuntimeError(
-        "Add GITHUB_TOKEN in Colab Secrets and enable notebook access."
-    )
-
-git_environment = os.environ.copy()
-git_environment.update(
-    {
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-        "GIT_CONFIG_VALUE_0": (
-            "AUTHORIZATION: basic "
-            + base64.b64encode(
-                f"x-access-token:{github_token}".encode("utf-8")
-            ).decode("ascii")
-        ),
-        "GIT_TERMINAL_PROMPT": "0",
-    }
-)
-os.makedirs("/content/recipe_project", exist_ok=True)
-subprocess.run(
-    [
-        "git",
-        "clone",
-        "https://github.com/mohmmdgaber/cuisineaz-recipe-scraper.git",
-        "/content/recipe_project/CuisineAZ",
-    ],
-    check=True,
-    env=git_environment,
-)
-del git_environment, github_token
-
-5. Colab Python cell: stage the input data on the VM.
+4. Colab Python cell: verify the existing clone path. If you cloned it
+   elsewhere, set REPO to that directory.
 
 from pathlib import Path
+
+REPO = Path("/content/cuisineaz-recipe-scraper")
+if not (REPO / "cuisineaz_local_matcher.py").is_file():
+    raise FileNotFoundError(f"Matcher script not found in cloned repo: {REPO}")
+
+5. Colab Python cell: copy the price CSV from Drive to the VM.
+
 import shutil
 
 drive_project = Path("/content/drive/MyDrive/RecipeMatcher")
-project = Path("/content/recipe_project")
-required_files = [
-    "grocery_prices_eur.csv",
-]
-missing = [name for name in required_files if not (drive_project / name).is_file()]
-if missing:
+price_source = drive_project / "grocery_prices_eur.csv"
+if not price_source.is_file():
     raise FileNotFoundError(
-        "Upload these files to MyDrive/RecipeMatcher: " + ", ".join(missing)
+        f"Upload grocery_prices_eur.csv to {drive_project}."
     )
-
-shutil.copy2(
-    drive_project / "grocery_prices_eur.csv",
-    project / "grocery_prices_eur.csv",
-)
+shutil.copy2(price_source, "/content/grocery_prices_eur.csv")
 
 The matching code uses Python's standard library; no pip packages are
 required for this command. CuisineAZ/requirements.txt contains dependencies
@@ -147,11 +98,11 @@ except urllib.error.URLError:
 10. Colab cell: run the matcher. The CSV and its interruption checkpoint are
    written to Drive, so rerun this same command if Colab stops unexpectedly.
 
-!python /content/recipe_project/CuisineAZ/cuisineaz_local_matcher.py \
+!python /content/cuisineaz-recipe-scraper/cuisineaz_local_matcher.py \
   --model qwen2.5:3b \
   --ollama-url http://127.0.0.1:11434 \
-  --ingredients /content/recipe_project/CuisineAZ/scrapped/ingredients.csv \
-  --prices /content/recipe_project/grocery_prices_eur.csv \
+  --ingredients /content/cuisineaz-recipe-scraper/scrapped/ingredients.csv \
+  --prices /content/grocery_prices_eur.csv \
   --output /content/drive/MyDrive/RecipeMatcher/ai_ingredient_match_suggestions.csv
 
 The matcher saves completed suggestions to a hidden progress checkpoint next
