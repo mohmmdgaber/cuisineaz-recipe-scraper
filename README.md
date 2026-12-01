@@ -106,12 +106,59 @@ prices to `grocery_prices_eur.csv` and EUR product observations to
 observations whenever the product name has a clear package size. Their
 unit prices are normalized to euros per kilogram or litre, and the package size
 is removed from the title for ingredient matching. For example, the 250 g
-mascarpone product is exported as a per-kilogram price. Product rows remain in
-the separate product CSV even when their package size is unknown. The ingredient
-processor can use product-name matches when no category price matches; this
-increases coverage but can introduce false matches for branded or processed
-products, so check the `matched_price_source` column in `ingredients.csv` when
-reviewing product-derived costs.
+mascarpone product is exported as a per-kilogram price. Product rows remain in the separate product CSV even when their package size is
+unknown. The ingredient processor can use product-name matches when no category
+price matches. If the category price has incompatible units, it retries only an
+exact product-title match with compatible units; it does not infer a conversion
+between pieces, mass, or volume. A small explicit alias list maps known
+equivalents for matching without deleting recipe ingredient rows. Check the
+`matched_price_source` column in `ingredients.csv` when reviewing product-derived
+costs.
+
+### Optional local AI match review
+
+Start a local Ollama service and pull a small multilingual model such as
+`qwen2.5:3b`:
+
+```bash
+ollama pull qwen2.5:3b
+python CuisineAZ/cuisineaz_local_matcher.py --model qwen2.5:3b
+```
+
+The matcher sends requests only to an Ollama server on `localhost`. It compares
+unique unresolved ingredient names with a shortlist from the existing local
+price catalog; it cannot invent a price or quantity. It writes suggestions to
+`CuisineAZ/scrapped/ai_ingredient_match_suggestions.csv` with
+`decision=review`. Inspect each candidate and change the decision to `approved`
+only when its relation is `exact` or `equivalent`. Rerunning the suggestion
+script reuses results when the model input and shortlist are unchanged, and
+preserves the decision if the selected candidate is unchanged. The ingredient
+processor uses approved candidates only when the recipe amount and candidate
+price units are compatible. It rejects stale candidate IDs and unapproved or
+`contains` relationships. Candidate IDs are constrained to the supplied
+shortlist; any invalid model response is recorded with its response and shortlist
+for review, and does not stop the rest of the run. Each completed suggestion is
+saved to a checkpoint beside the output file, so rerunning the same command after
+an interruption reuses completed classifications instead of repeating those
+model requests. The checkpoint is removed after the final CSV is successfully
+written.
+
+The product price titles can be normalized using the local Open Food Facts
+barcode export:
+
+```bash
+./.conda/bin/python enrich_grocery_prices_with_openfoodfacts.py
+```
+
+This streams the large tab-separated Open Food Facts file and builds a compact
+SQLite lookup index on first run. It joins by barcode, uses the generic product
+name as the canonical matching name, and can use Open Food Facts' package
+quantity when the price record's product name does not provide one. It retains
+the raw name, Open Food Facts categories, and match status for review. The
+ingredient processor uses canonical names but does not treat a composite
+product's listed sub-ingredients as separately priced items. Regenerate the
+price CSVs before rerunning this enrichment step if the Open Prices source
+changes.
 
 To add ingredient costs to each yearly French recipe metadata row, run this
 from the project root after rebuilding `ingredients.csv`:

@@ -11,6 +11,7 @@ from cuisineaz_config import FIELDS
 from cuisineaz_translation import IngredientTranslator
 from cuisineaz_ingredients import (
     _match_grocery_price,
+    _price_candidate_id,
     load_latest_grocery_prices,
     process_ingredients,
     tokenize_ingredient,
@@ -100,6 +101,7 @@ class CuisineAZIngredientTests(unittest.TestCase):
                         "1 Orange(s)",
                         "2 c. à soupe Eau",
                         "150 g Oranges",
+                        "100 g Beurre",
                     ],
                     ensure_ascii=False,
                 ),
@@ -115,10 +117,12 @@ class CuisineAZIngredientTests(unittest.TestCase):
                     file,
                     fieldnames=(
                         "title",
+                        "source_type",
                         "price",
                         "currency",
                         "price_per",
                         "date",
+                        "off_categories_tags",
                     ),
                 )
                 writer.writeheader()
@@ -166,6 +170,21 @@ class CuisineAZIngredientTests(unittest.TestCase):
                             "price_per": "LITER",
                             "date": "2025-01-01",
                         },
+                        {
+                            "title": "Butters",
+                            "price": "0.5",
+                            "currency": "EUR",
+                            "price_per": "UNIT",
+                            "date": "2025-01-01",
+                        },
+                        {
+                            "title": "Butter",
+                            "source_type": "PRODUCT",
+                            "price": "4.2",
+                            "currency": "EUR",
+                            "price_per": "KILOGRAM",
+                            "date": "2025-01-01",
+                        },
                     ]
                 )
             with metadata_path.open("w", newline="", encoding="utf-8") as file:
@@ -181,11 +200,12 @@ class CuisineAZIngredientTests(unittest.TestCase):
                     "orange": "orange",
                     "eau": "water",
                     "oranges": "orange",
+                    "beurre": "butter",
                 }[item],
                 grocery_prices_path=grocery_prices_path,
             )
 
-            self.assertEqual((ingredient_count, recipe_count), (4, 1))
+            self.assertEqual((ingredient_count, recipe_count), (5, 1))
             with (scrapped_dir / "ingredients.csv").open(
                 newline="",
                 encoding="utf-8",
@@ -236,6 +256,14 @@ class CuisineAZIngredientTests(unittest.TestCase):
                         "1.200000",
                         "matched",
                     ),
+                    (
+                        "100 g",
+                        "butter",
+                        "Butter",
+                        "PRODUCT",
+                        "0.420000",
+                        "matched",
+                    ),
                 ],
             )
             with metadata_path.open(newline="", encoding="utf-8") as file:
@@ -247,9 +275,102 @@ class CuisineAZIngredientTests(unittest.TestCase):
                     ["1 piece", "orange"],
                     ["30 ml", "eau"],
                     ["150 g", "oranges"],
+                    ["100 g", "beurre"],
                 ],
             )
             self.assertEqual(english_path.read_text(encoding="utf-8"), "unchanged")
+
+    def test_only_approved_ai_matches_are_used_and_units_must_be_compatible(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            scrapped_dir = Path(directory)
+            metadata_path = scrapped_dir / "cuisineaz_recipe_metadata_2024.csv"
+            with metadata_path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(file, fieldnames=FIELDS)
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "url": "https://www.cuisineaz.com/recettes/test-ai.aspx",
+                        "sitemap_lastmod": "2024-02-01",
+                        "ingredients": json.dumps(
+                            ["50 g Zaatar", "20 g Sumac"],
+                            ensure_ascii=False,
+                        ),
+                        "status": "matched",
+                    }
+                )
+
+            prices_path = scrapped_dir / "grocery_prices_eur.csv"
+            with prices_path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(
+                    file,
+                    fieldnames=("title", "price", "currency", "price_per", "date"),
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "title": "Spices",
+                        "price": "5",
+                        "currency": "EUR",
+                        "price_per": "KILOGRAM",
+                        "date": "2025-01-01",
+                    }
+                )
+
+            review_path = scrapped_dir / "ai_ingredient_match_suggestions.csv"
+            with review_path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(
+                    file,
+                    fieldnames=(
+                        "tokenized_item",
+                        "tokenized_item_translation",
+                        "candidate_id",
+                        "relation",
+                        "decision",
+                    ),
+                )
+                writer.writeheader()
+                writer.writerows(
+                    [
+                        {
+                            "tokenized_item": "zaatar",
+                            "tokenized_item_translation": "zaatar",
+                            "candidate_id": _price_candidate_id(
+                                "spice",
+                                "CATEGORY",
+                            ),
+                            "relation": "equivalent",
+                            "decision": "approved",
+                        },
+                        {
+                            "tokenized_item": "sumac",
+                            "tokenized_item_translation": "sumac",
+                            "candidate_id": _price_candidate_id(
+                                "spice",
+                                "CATEGORY",
+                            ),
+                            "relation": "equivalent",
+                            "decision": "review",
+                        },
+                    ]
+                )
+
+            count, _ = process_ingredients(
+                scrapped_dir,
+                translate=lambda item: item,
+                grocery_prices_path=prices_path,
+            )
+            self.assertEqual(count, 2)
+            with (scrapped_dir / "ingredients.csv").open(
+                newline="",
+                encoding="utf-8",
+            ) as file:
+                ingredients = list(csv.DictReader(file))
+            self.assertEqual(
+                [(row["cost_status"], row["cost_eur"]) for row in ingredients],
+                [("matched", "0.250000"), ("no_price_match", "")],
+            )
 
     def test_fuzzy_matching_accepts_preparation_words_but_avoids_partial_food_matches(
         self,
@@ -261,11 +382,13 @@ class CuisineAZIngredientTests(unittest.TestCase):
                     file,
                     fieldnames=(
                         "title",
+                        "canonical_title",
                         "source_type",
                         "price",
                         "currency",
                         "price_per",
                         "date",
+                        "off_categories_tags",
                     ),
                 )
                 writer.writeheader()
@@ -313,6 +436,104 @@ class CuisineAZIngredientTests(unittest.TestCase):
                     file,
                     fieldnames=(
                         "title",
+                        "canonical_title",
+                        "source_type",
+                        "price",
+                        "currency",
+                        "price_per",
+                        "date",
+                        "off_categories_tags",
+                    ),
+                )
+                writer.writeheader()
+                writer.writerows(
+                    [
+                        {
+                            "title": "Mascarpone Ambrosi",
+                            "canonical_title": "Mascarpone",
+                            "source_type": "PRODUCT",
+                            "price": "18.44",
+                            "currency": "EUR",
+                            "price_per": "KILOGRAM",
+                            "date": "2024-04-22",
+                            "off_categories_tags": "en:cheeses,en:mascarpone",
+                        },
+                        {
+                            "title": "Mascarpone Paturages",
+                            "canonical_title": "Mascarpone",
+                            "source_type": "PRODUCT",
+                            "price": "6.10",
+                            "currency": "EUR",
+                            "price_per": "KILOGRAM",
+                            "date": "2025-02-22",
+                            "off_categories_tags": "en:cheeses,en:mascarpone",
+                        },
+                        {
+                            "title": "Ravioli Bœuf Mascarpone 400g",
+                            "canonical_title": "Ravioli Bœuf Mascarpone",
+                            "source_type": "PRODUCT",
+                            "price": "15",
+                            "currency": "EUR",
+                            "price_per": "KILOGRAM",
+                            "date": "2026-02-22",
+                            "off_categories_tags": "en:prepared-meals,en:ravioli",
+                        },
+                        {
+                            "title": "Gorgonzola e Mascarpone",
+                            "canonical_title": "Gorgonzola e Mascarpone",
+                            "source_type": "PRODUCT",
+                            "price": "20.15",
+                            "currency": "EUR",
+                            "price_per": "KILOGRAM",
+                            "date": "2026-02-22",
+                            "off_categories_tags": (
+                                "en:cheeses,en:gorgonzolas,en:mascarpone"
+                            ),
+                        },
+                        {
+                            "title": "Sugar free soda",
+                            "canonical_title": "Sugar free soda",
+                            "source_type": "PRODUCT",
+                            "price": "3",
+                            "currency": "EUR",
+                            "price_per": "LITER",
+                            "date": "2026-02-22",
+                            "off_categories_tags": "en:beverages,en:sodas",
+                        },
+                        {
+                            "title": "White chocolate",
+                            "canonical_title": "White chocolate",
+                            "source_type": "PRODUCT",
+                            "price": "12",
+                            "currency": "EUR",
+                            "price_per": "KILOGRAM",
+                            "date": "2026-02-22",
+                            "off_categories_tags": "en:chocolates",
+                        },
+                    ]
+                )
+            prices = load_latest_grocery_prices(price_path)
+
+        matched = _match_grocery_price("mascarpone", "mascarpone", prices)
+        self.assertIsNotNone(matched)
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0].source_type, "PRODUCT")
+        self.assertEqual(matched[0].title, "Mascarpone")
+        self.assertEqual(matched[0].unit_price, Decimal("6.10"))
+        self.assertIsNone(_match_grocery_price("sucre", "sugar", prices))
+        self.assertIsNone(_match_grocery_price("gorgonzola", "gorgonzola", prices))
+        white_chocolate = _match_grocery_price("chocolat blanc", "white chocolate", prices)
+        self.assertIsNotNone(white_chocolate)
+        self.assertEqual(white_chocolate[0].title, "White chocolate")
+
+    def test_explicit_aliases_match_equivalent_ingredient_names(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            price_path = Path(directory) / "grocery_prices_eur.csv"
+            with price_path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(
+                    file,
+                    fieldnames=(
+                        "title",
                         "source_type",
                         "price",
                         "currency",
@@ -324,31 +545,93 @@ class CuisineAZIngredientTests(unittest.TestCase):
                 writer.writerows(
                     [
                         {
-                            "title": "Mascarpone Ambrosi",
-                            "source_type": "PRODUCT",
-                            "price": "18.44",
+                            "title": "Almonds",
+                            "source_type": "CATEGORY",
+                            "price": "8",
                             "currency": "EUR",
                             "price_per": "KILOGRAM",
-                            "date": "2024-04-22",
+                            "date": "2025-01-01",
                         },
                         {
-                            "title": "Mascarpone Paturages",
-                            "source_type": "PRODUCT",
-                            "price": "6.10",
+                            "title": "Garlics",
+                            "source_type": "CATEGORY",
+                            "price": "4",
                             "currency": "EUR",
                             "price_per": "KILOGRAM",
-                            "date": "2025-02-22",
+                            "date": "2025-01-01",
+                        },
+                        {
+                            "title": "Sucre roux de canne",
+                            "source_type": "PRODUCT",
+                            "price": "3",
+                            "currency": "EUR",
+                            "price_per": "KILOGRAM",
+                            "date": "2025-01-01",
+                        },
+                        {
+                            "title": "Crème fouettée",
+                            "source_type": "PRODUCT",
+                            "price": "6",
+                            "currency": "EUR",
+                            "price_per": "KILOGRAM",
+                            "date": "2025-01-01",
                         },
                     ]
                 )
             prices = load_latest_grocery_prices(price_path)
 
-        matched = _match_grocery_price("mascarpone", "mascarpone", prices)
+        alias_cases = (
+            ("poudre d'amandes", "Almond powder", "Almonds"),
+            ("gousse d'ail", "Garlic clove", "Garlics"),
+            ("sucre roux", "red sugar", "Sucre roux de canne"),
+            ("crème chantilly", "cream chantilly", "Crème fouettée"),
+        )
+        for item, translation, expected_title in alias_cases:
+            with self.subTest(item=item):
+                matched = _match_grocery_price(item, translation, prices)
+                self.assertIsNotNone(matched)
+                self.assertEqual(matched[0].title, expected_title)
+
+    def test_prefers_openfoodfacts_canonical_title_over_noisy_source_title(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            price_path = Path(directory) / "grocery_prices_eur.csv"
+            with price_path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(
+                    file,
+                    fieldnames=(
+                        "title",
+                        "canonical_title",
+                        "source_type",
+                        "price",
+                        "currency",
+                        "price_per",
+                        "date",
+                        "off_categories_tags",
+                    ),
+                )
+                writer.writeheader()
+                writer.writerow(
+                    {
+                        "title": "BOUDIN OIGN 2X125 SECABLE BAHIER RILLETTES-STE",
+                        "canonical_title": "Boudin blanc pasteurise",
+                        "source_type": "PRODUCT",
+                        "price": "10",
+                        "currency": "EUR",
+                        "price_per": "KILOGRAM",
+                        "date": "2026-02-07",
+                        "off_categories_tags": (
+                            "en:meats,en:black-pudding,fr:boudins-blancs"
+                        ),
+                    }
+                )
+            prices = load_latest_grocery_prices(price_path)
+
+        matched = _match_grocery_price("boudin", "boudin", prices)
         self.assertIsNotNone(matched)
-        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0].title, "Boudin blanc pasteurise")
         self.assertEqual(matched[0].source_type, "PRODUCT")
-        self.assertEqual(matched[0].title, "Mascarpone Paturages")
-        self.assertEqual(matched[0].unit_price, Decimal("6.10"))
 
 
 if __name__ == "__main__":

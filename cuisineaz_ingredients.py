@@ -3,13 +3,14 @@ from __future__ import annotations
 import argparse
 import csv
 import difflib
+import hashlib
 import json
 import re
 import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 from cuisineaz_config import SCRAPPED_DIR
 from cuisineaz_translation import IngredientTranslator
@@ -33,6 +34,27 @@ INGREDIENT_FIELDS = (
     "cost_status",
 )
 INGREDIENT_PAIRS_FIELD = "ingredient_pairs"
+AI_MATCH_REVIEW_FIELDS = (
+    "tokenized_item",
+    "tokenized_item_translation",
+    "occurrences",
+    "cost_statuses",
+    "examples",
+    "candidate_id",
+    "candidate_title",
+    "candidate_source",
+    "candidate_units",
+    "candidate_categories",
+    "relation",
+    "confidence",
+    "classification_status",
+    "model_error",
+    "model_response",
+    "candidate_shortlist",
+    "shortlist_fingerprint",
+    "model",
+    "decision",
+)
 
 _NUMBER_PATTERN = re.compile(
     r"^\s*(?P<number>\d+\s*/\s*\d+|\d+(?:[.,]\d+)?)\s*(?P<rest>.*)$"
@@ -120,6 +142,7 @@ class GroceryPrice:
     unit_price: Decimal
     unit: str
     source_type: str = "CATEGORY"
+    categories: str = ""
 
 
 @dataclass(frozen=True)
@@ -195,6 +218,111 @@ def _normalized_name(value: str) -> str:
     return " ".join(singular(word) for word in words)
 
 
+_INGREDIENT_MATCH_ALIASES = {
+    "poudre d amande": ("amande", "almonds"),
+    "gousse d ail": ("garlic",),
+    "sucre roux": ("sucre roux de canne", "brown sugar"),
+    "creme chantilly": ("creme fouettee", "whipped cream"),
+}
+
+
+def _ingredient_match_names(
+    tokenized_item: str,
+    translated_item: str,
+) -> tuple[str, ...]:
+    names = (
+        tokenized_item,
+        translated_item,
+        *_INGREDIENT_MATCH_ALIASES.get(_normalized_name(tokenized_item), ()),
+    )
+    return tuple(
+        dict.fromkeys(
+            normalized
+            for name in names
+            if (normalized := _normalized_name(name))
+        )
+    )
+
+
+def _price_candidate_id(normalized_title: str, source_type: str) -> str:
+    value = f"{source_type}\0{normalized_title}".encode("utf-8")
+    digest = hashlib.sha256(value).hexdigest()
+    return f"{source_type.lower()}-{digest}"
+
+
+def load_approved_ai_matches(
+    path: Path,
+    prices: GroceryPriceIndex,
+) -> dict[tuple[str, str], tuple[GroceryPrice, ...]]:
+    if not path.is_file():
+        return {}
+
+    approved_rows: list[tuple[int, tuple[str, str], str]] = []
+    with path.open("r", newline="", encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        if reader.fieldnames is None:
+            raise ValueError(f"Missing CSV header in {path}.")
+        required_fields = {
+            "tokenized_item",
+            "tokenized_item_translation",
+            "candidate_id",
+            "relation",
+            "decision",
+        }
+        missing_fields = required_fields - set(reader.fieldnames)
+        if missing_fields:
+            raise ValueError(
+                f"Missing required AI-match columns in {path}: "
+                f"{', '.join(sorted(missing_fields))}."
+            )
+        for row_number, row in enumerate(reader, start=2):
+            if row.get("decision", "").strip().lower() != "approved":
+                continue
+            relation = row.get("relation", "").strip().lower()
+            if relation not in {"exact", "equivalent"}:
+                raise ValueError(
+                    f"Approved AI match must have an exact or equivalent "
+                    f"relation in {path}, row {row_number}."
+                )
+            candidate_id = row.get("candidate_id", "").strip()
+            key = (
+                _normalized_name(row.get("tokenized_item", "")),
+                _normalized_name(row.get("tokenized_item_translation", "")),
+            )
+            if not key[0]:
+                raise ValueError(
+                    f"Approved AI match has no ingredient name in {path}, "
+                    f"row {row_number}."
+                )
+            approved_rows.append((row_number, key, candidate_id))
+
+    if not approved_rows:
+        return {}
+    required_candidate_ids = {candidate_id for _, _, candidate_id in approved_rows}
+    candidates = {
+        _price_candidate_id(title, source_type): price_options
+        for source_type, price_groups in (
+            ("CATEGORY", prices.category_prices),
+            ("PRODUCT", prices.product_prices),
+        )
+        for title, price_options in price_groups.items()
+        if _price_candidate_id(title, source_type) in required_candidate_ids
+    }
+    approved: dict[tuple[str, str], tuple[GroceryPrice, ...]] = {}
+    for row_number, key, candidate_id in approved_rows:
+        if candidate_id not in candidates:
+            raise ValueError(
+                f"Unknown grocery-price candidate in {path}, row {row_number}: "
+                f"{candidate_id!r}."
+            )
+        if key in approved and approved[key] != candidates[candidate_id]:
+            raise ValueError(
+                f"Conflicting approved AI matches in {path}, row {row_number}."
+            )
+        approved[key] = candidates[candidate_id]
+    return approved
+
+
 def load_latest_grocery_prices(
     path: Path = DEFAULT_GROCERY_PRICES,
 ) -> GroceryPriceIndex:
@@ -205,7 +333,10 @@ def load_latest_grocery_prices(
         for row_number, row in enumerate(csv.DictReader(price_file), start=2):
             if row.get("currency") != "EUR":
                 continue
-            title = row.get("title", "").strip()
+            title = (
+                row.get("canonical_title", "").strip()
+                or row.get("title", "").strip()
+            )
             normalized_title = _normalized_name(title)
             if not normalized_title:
                 continue
@@ -227,6 +358,14 @@ def load_latest_grocery_prices(
                     unit_price=unit_price,
                     unit=unit,
                     source_type=source_type,
+                    categories=" ".join(
+                        value
+                        for value in (
+                            row.get("off_categories_tags", ""),
+                            row.get("off_categories_en", ""),
+                        )
+                        if value
+                    ),
                 )
             )
 
@@ -244,6 +383,13 @@ def load_latest_grocery_prices(
             else (ordered_prices[middle - 1] + ordered_prices[middle]) / 2
         )
         sample = latest_observations[0]
+        categories = " ".join(
+            dict.fromkeys(
+                category
+                for price in latest_observations
+                for category in price.categories.split()
+            )
+        )
         latest_prices.setdefault((normalized_title, source_type), []).append(
             GroceryPrice(
                 title=sample.title,
@@ -251,6 +397,7 @@ def load_latest_grocery_prices(
                 unit_price=median_price,
                 unit=sample.unit,
                 source_type=source_type,
+                categories=categories,
             )
         )
     category_prices: dict[str, tuple[GroceryPrice, ...]] = {}
@@ -306,57 +453,109 @@ def _latest_product_prices(
                 unit_price=median_price,
                 unit=unit,
                 source_type="PRODUCT",
+                categories=sample.categories,
             )
         )
     return tuple(result)
+
+
+_COMPOSITE_PRODUCT_TERMS = {
+    "prepared",
+    "meal",
+    "ready",
+    "ravioli",
+    "lasagna",
+    "pizza",
+    "pasta",
+    "sandwich",
+    "dessert",
+    "cake",
+    "biscuit",
+    "cookie",
+    "drink",
+    "beverage",
+    "soda",
+    "soft-drink",
+    "energy-drink",
+    "chocolate",
+    "cereal-bar",
+    "gorgonzola",
+    "mascarpone",
+}
+
+
+def _product_matches_ingredient(
+    query: str,
+    normalized_title: str,
+    price_options: tuple[GroceryPrice, ...],
+) -> bool:
+    query_words = set(query.split())
+    core_words = query_words - _MATCH_MODIFIERS
+    title_words = set(normalized_title.split())
+    categories = " ".join(price.categories for price in price_options)
+    category_words = set(_normalized_name(categories).split())
+    category_match = bool(core_words.intersection(category_words))
+    exact_title_match = bool(core_words) and core_words == title_words
+    composite_terms = _COMPOSITE_PRODUCT_TERMS - core_words
+    has_composite_term = bool(
+        (category_words | title_words).intersection(composite_terms)
+    )
+    if has_composite_term:
+        return False
+    if category_match:
+        return True
+    if not exact_title_match:
+        return False
+    return True
 
 
 def _match_grocery_price(
     tokenized_item: str,
     translated_item: str,
     prices: GroceryPriceIndex,
+    *,
+    product_only: bool = False,
+    exact_product_title: bool = False,
 ) -> tuple[GroceryPrice, ...] | None:
-    query_names = {
-        normalized
-        for normalized in (
-            _normalized_name(tokenized_item),
-            _normalized_name(translated_item),
-        )
-        if normalized
-    }
+    query_names = set(
+        _ingredient_match_names(tokenized_item, translated_item)
+    )
     if not query_names:
         return None
 
-    candidates: list[tuple[float, tuple[GroceryPrice, ...]]] = []
-    for normalized_title, price_options in prices.category_prices.items():
-        title_words = set(normalized_title.split())
-        best_score = 0.0
-        for query in query_names:
-            query_words = set(query.split())
-            score = difflib.SequenceMatcher(None, query, normalized_title).ratio()
-            extra_query_words = query_words - title_words
-            if (
-                title_words
-                and title_words.issubset(query_words)
-                and extra_query_words.issubset(_MATCH_MODIFIERS)
-            ):
-                score = max(score, 0.88)
-            best_score = max(best_score, score)
-        candidates.append((best_score, price_options))
+    if not product_only:
+        candidates: list[tuple[float, tuple[GroceryPrice, ...]]] = []
+        for normalized_title, price_options in prices.category_prices.items():
+            title_words = set(normalized_title.split())
+            best_score = 0.0
+            for query in query_names:
+                query_words = set(query.split())
+                score = difflib.SequenceMatcher(None, query, normalized_title).ratio()
+                extra_query_words = query_words - title_words
+                if (
+                    title_words
+                    and title_words.issubset(query_words)
+                    and extra_query_words.issubset(_MATCH_MODIFIERS)
+                ):
+                    score = max(score, 0.88)
+                best_score = max(best_score, score)
+            candidates.append((best_score, price_options))
 
-    if candidates:
-        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
-        if candidates[0][0] >= 0.88:
-            if (
-                len(candidates) > 1
-                and candidates[0][0] - candidates[1][0] < 0.05
-            ):
-                return None
-            return candidates[0][1]
+        if candidates:
+            candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+            if candidates[0][0] >= 0.88:
+                if (
+                    len(candidates) > 1
+                    and candidates[0][0] - candidates[1][0] < 0.05
+                ):
+                    return None
+                return candidates[0][1]
 
     product_matches: set[GroceryPrice] = set()
     for query in query_names:
-        query_words = query.split()
+        query_words = set(query.split())
+        if exact_product_title:
+            query_words -= _MATCH_MODIFIERS
         word_titles = [
             prices.product_titles_by_word.get(word, frozenset())
             for word in query_words
@@ -365,8 +564,19 @@ def _match_grocery_price(
             continue
         candidate_titles = set.intersection(*(set(titles) for titles in word_titles))
         for title in candidate_titles:
-            if _contains_product_term(query, title):
-                product_matches.update(prices.product_prices[title])
+            price_options = prices.product_prices[title]
+            if exact_product_title and query_words != set(title.split()):
+                continue
+            if exact_product_title:
+                if _product_matches_ingredient(query, title, price_options):
+                    product_matches.update(price_options)
+                continue
+            if _contains_product_term(query, title) and _product_matches_ingredient(
+                query,
+                title,
+                price_options,
+            ):
+                product_matches.update(price_options)
     if product_matches:
         return _latest_product_prices(
             sorted(
@@ -522,12 +732,20 @@ def build_ingredients_dataset(
     dataset_path: Path,
     translate: Callable[[str], str],
     grocery_prices: GroceryPriceIndex,
+    approved_ai_matches: Mapping[
+        tuple[str, str],
+        tuple[GroceryPrice, ...],
+    ] | None = None,
 ) -> int:
     dataset_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = dataset_path.with_name(f".{dataset_path.name}.tmp")
     row_count = 0
     translations: dict[str, str] = {}
     price_matches: dict[
+        tuple[str, str],
+        tuple[GroceryPrice, ...] | None,
+    ] = {}
+    exact_product_price_matches: dict[
         tuple[str, str],
         tuple[GroceryPrice, ...] | None,
     ] = {}
@@ -572,6 +790,57 @@ def build_ingredients_dataset(
                                     ingredient.amount,
                                     price_options,
                                 )
+                                if cost_status == "incompatible_units":
+                                    if match_key not in exact_product_price_matches:
+                                        exact_product_price_matches[match_key] = (
+                                            _match_grocery_price(
+                                                item,
+                                                translated_item,
+                                                grocery_prices,
+                                                product_only=True,
+                                                exact_product_title=True,
+                                            )
+                                        )
+                                    exact_product_prices = (
+                                        exact_product_price_matches[match_key]
+                                    )
+                                    if exact_product_prices is not None:
+                                        (
+                                            product_price,
+                                            product_cost,
+                                            product_status,
+                                        ) = _ingredient_cost(
+                                            ingredient.amount,
+                                            exact_product_prices,
+                                        )
+                                        if product_status == "matched":
+                                            matched_price = product_price
+                                            cost = product_cost
+                                            cost_status = product_status
+                            if (
+                                approved_ai_matches
+                                and cost_status
+                                in {"no_price_match", "incompatible_units"}
+                            ):
+                                approved_options = approved_ai_matches.get(
+                                    (
+                                        _normalized_name(item),
+                                        _normalized_name(translated_item),
+                                    )
+                                )
+                                if approved_options is not None:
+                                    (
+                                        approved_price,
+                                        approved_cost,
+                                        approved_status,
+                                    ) = _ingredient_cost(
+                                        ingredient.amount,
+                                        approved_options,
+                                    )
+                                    if approved_status == "matched":
+                                        matched_price = approved_price
+                                        cost = approved_cost
+                                        cost_status = approved_status
                             writer.writerow(
                                 {
                                     "recipe_url": recipe.get("url", ""),
@@ -667,11 +936,16 @@ def process_ingredients(
         translate if translate is not None else IngredientTranslator().translate
     )
     grocery_prices = load_latest_grocery_prices(grocery_prices_path)
+    approved_ai_matches = load_approved_ai_matches(
+        scrapped_dir / "ai_ingredient_match_suggestions.csv",
+        grocery_prices,
+    )
     ingredient_count = build_ingredients_dataset(
         metadata_files,
         dataset_path,
         translate_item,
         grocery_prices,
+        approved_ai_matches,
     )
     recipe_count = add_ingredient_pairs_to_metadata(metadata_files)
     return ingredient_count, recipe_count
