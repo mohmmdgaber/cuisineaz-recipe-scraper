@@ -180,3 +180,26 @@ dish` and the tuple is empty. The total sums matched ingredient costs only, so
 it is a partial subtotal when the percentage is below 100%. Recipes with no
 ingredient rows have blank percentage and total fields. English translation
 CSVs are not changed.
+
+## Monthly recipe charts
+
+The root-level `plot_monthly_recipe_costs.py` generates monthly cost,
+ingredient, recipe-category, and recipe-time charts. Install dependencies
+with `python -m pip install -r requirements.txt`, then run
+`python plot_monthly_recipe_costs.py` after preparing compatible enriched
+metadata and `ingredients.csv`. The script reads `CuisineAZ/scrapped/` when
+that directory exists; otherwise it reads `scrapped/`. Its cost charts require
+model-enriched metadata fields that are not present in the currently tracked
+CSV files. The chart images below are generated snapshots; source datasets and
+model files are not included.
+
+`monthly_ingredient_amount_index_2017_2023.png` shows trailing 12-month,
+recipe-count-weighted per-portion amounts for butter, cheese, eggs, and
+chocolate, indexed to the pre-COVID weighted average (=100). The COVID-period
+averages are 62%, 102%, 84%, and 58% of pre-COVID respectively.
+`monthly_dessert_vs_non_dessert_share_2017_2023.png` shows trailing 12-month
+recipe-count-weighted dessert shares, with pre-COVID reference lines and a
+dotted, count-weighted linear trend over the COVID period. In the generated
+data, the trend is -0.66 percentage points per month; individual months can
+still rise. The non-dessert share is the complement and is only a proxy for
+savory recipes.
