@@ -23,44 +23,45 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator, PercentFormatter
 
 ROOT = Path(__file__).resolve().parent
+CHARTS_DIR = ROOT / "charts"
 CUISINEAZ_SCRAPPED_DIR = ROOT / "CuisineAZ" / "scrapped"
 DEFAULT_SCRAPPED_DIR = (
     CUISINEAZ_SCRAPPED_DIR
     if CUISINEAZ_SCRAPPED_DIR.is_dir()
     else ROOT / "scrapped"
 )
-DEFAULT_OUTPUT = ROOT / "monthly_average_recipe_costs_2017_2023.png"
+DEFAULT_OUTPUT = CHARTS_DIR / "monthly_average_recipe_costs_2017_2023.png"
 DEFAULT_MATCH_PCT_OUTPUT = (
-    ROOT / "monthly_average_ingredient_price_match_pct_2017_2023.png"
+    CHARTS_DIR / "monthly_average_ingredient_price_match_pct_2017_2023.png"
 )
 DEFAULT_MODEL_ONLY_OUTPUT = (
-    ROOT / "monthly_average_recipe_costs_model_only_2017_2023.png"
+    CHARTS_DIR / "monthly_average_recipe_costs_model_only_2017_2023.png"
 )
 DEFAULT_INGREDIENT_AMOUNT_OUTPUT = (
-    ROOT / "monthly_ingredient_amount_index_2017_2023.png"
+    CHARTS_DIR / "monthly_ingredient_amount_index_2017_2023.png"
 )
 DEFAULT_DESSERT_MEAL_OUTPUT = (
-    ROOT / "monthly_dessert_vs_non_dessert_share_2017_2023.png"
+    CHARTS_DIR / "monthly_dessert_vs_non_dessert_share_2017_2023.png"
 )
 DEFAULT_INGREDIENT_COUNT_OUTPUT = (
-    ROOT / "monthly_average_ingredient_count_2017_2023.png"
+    CHARTS_DIR / "monthly_average_ingredient_count_2017_2023.png"
 )
 DEFAULT_RECIPE_TYPE_MIX_OUTPUT = (
-    ROOT / "monthly_recipe_type_mix_vs_2017_2019_baseline_2017_2023.png"
+    CHARTS_DIR / "monthly_recipe_type_mix_vs_2017_2019_baseline_2017_2023.png"
 )
 DEFAULT_RECIPE_TIMES_OUTPUT = (
-    ROOT / "monthly_average_prep_and_cook_times_2017_2023.png"
+    CHARTS_DIR / "monthly_average_prep_and_cook_times_2017_2023.png"
 )
-DEFAULT_PIZZA_COUNT_OUTPUT = ROOT / "monthly_pizza_recipe_count_2017_2023.png"
-DEFAULT_SUSHI_COUNT_OUTPUT = ROOT / "monthly_sushi_recipe_count_2017_2023.png"
+DEFAULT_PIZZA_COUNT_OUTPUT = CHARTS_DIR / "monthly_pizza_recipe_count_2017_2023.png"
+DEFAULT_SUSHI_COUNT_OUTPUT = CHARTS_DIR / "monthly_sushi_recipe_count_2017_2023.png"
 DEFAULT_CUISINE_COUNT_OUTPUT = (
-    ROOT / "quarterly_inferred_cuisine_distribution_2017_2023.png"
+    CHARTS_DIR / "quarterly_inferred_cuisine_distribution_2017_2023.png"
 )
 DEFAULT_DIETARY_SHARE_OUTPUT = (
-    ROOT / "monthly_vegan_vegetarian_meat_percentages_2017_2023.png"
+    CHARTS_DIR / "monthly_vegan_vegetarian_meat_percentages_2017_2023.png"
 )
 DEFAULT_PICNIC_SHARE_OUTPUT = (
-    ROOT / "monthly_picnic_recipe_percentage_2017_2023.png"
+    CHARTS_DIR / "monthly_picnic_recipe_percentage_2017_2023.png"
 )
 START_YEAR = 2017
 END_YEAR = 2023
