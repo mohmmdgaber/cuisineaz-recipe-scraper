@@ -54,7 +54,7 @@ def _translate_json_value(value: Any, translate: Callable[[str], str]) -> Any:
     return value
 
 
-def install_translation_model() -> None:
+def install_translation_model(from_code: str = "fr", to_code: str = "en") -> None:
     try:
         import argostranslate.package
     except ImportError as error:
@@ -67,18 +67,20 @@ def install_translation_model() -> None:
         (
             package
             for package in argostranslate.package.get_available_packages()
-            if package.from_code == "fr" and package.to_code == "en"
+            if package.from_code == from_code and package.to_code == to_code
         ),
         None,
     )
     if package_to_install is None:
-        raise RuntimeError("No Argos Translate French-to-English model is available.")
+        raise RuntimeError(
+            f"No Argos Translate {from_code}-to-{to_code} model is available."
+        )
     argostranslate.package.install_from_path(package_to_install.download())
-    print("Installed the local Argos Translate French-to-English model.")
+    print(f"Installed the local Argos Translate {from_code}-to-{to_code} model.")
 
 
 class LocalTranslator:
-    def __init__(self) -> None:
+    def __init__(self, from_code: str = "fr", to_code: str = "en") -> None:
         try:
             import argostranslate.translate
         except ImportError as error:
@@ -88,17 +90,24 @@ class LocalTranslator:
             ) from error
 
         languages = argostranslate.translate.get_installed_languages()
-        french = next((language for language in languages if language.code == "fr"), None)
-        english = next((language for language in languages if language.code == "en"), None)
-        if french is None or english is None:
+        source = next(
+            (language for language in languages if language.code == from_code),
+            None,
+        )
+        target = next(
+            (language for language in languages if language.code == to_code),
+            None,
+        )
+        language_pair = f"{from_code}-to-{to_code}"
+        if source is None or target is None:
             raise RuntimeError(
-                "The local French-to-English model is missing. Run this script "
+                f"The local {language_pair} model is missing. Run this script "
                 "with --install-translation-model once before scraping."
             )
-        self._translation = french.get_translation(english)
+        self._translation = source.get_translation(target)
         if self._translation is None:
             raise RuntimeError(
-                "The local French-to-English model is missing. Run this script "
+                f"The local {language_pair} model is missing. Run this script "
                 "with --install-translation-model once before scraping."
             )
 

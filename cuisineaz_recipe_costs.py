@@ -10,16 +10,26 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Sequence
 
+from cuisineaz_ingredients import (
+    DEFAULT_PRICE_MODEL,
+    PriceModelEstimator,
+    _estimate_model_cost,
+    _load_price_model_estimator,
+)
 from cuisineaz_config import SCRAPPED_DIR
 
 DEFAULT_INGREDIENTS_PATH = SCRAPPED_DIR / "ingredients.csv"
 METADATA_PATTERN = re.compile(r"^cuisineaz_recipe_metadata_\d{4}\.csv$")
 OUTPUT_FIELDS = (
     "ingredient_cost_tuples",
+    "ingredient_cost_tuples_with_estimates",
+    "ingredient_cost_tuples_model_only",
     "ingredient_price_match_pct",
     "main_ingredient_type",
     "main_ingredient_tuple",
     "total_ingredient_cost_eur",
+    "total_ingredient_cost_eur_with_estimates",
+    "total_ingredient_cost_eur_model_only",
 )
 _FOOD_FAMILIES = (
     (
@@ -91,6 +101,7 @@ class IngredientCost:
     tokenized_item_translation: str
     amount: str
     cost_eur: Decimal | None
+    model_estimated_cost_eur: Decimal | None = None
 
 
 def _read_ingredient_costs(
@@ -130,6 +141,36 @@ def _read_ingredient_costs(
                         f"row {row_number}."
                     )
 
+            model_estimate_text = (row.get("model_estimated_cost_eur") or "").strip()
+            model_estimate_status = (row.get("model_estimate_status") or "").strip()
+            model_estimated_cost_eur = None
+            if model_estimate_text:
+                if model_estimate_status != "estimated":
+                    raise ValueError(
+                        f"Model-estimated cost has an invalid status in "
+                        f"{ingredients_path}, row {row_number}."
+                    )
+                try:
+                    model_estimated_cost_eur = Decimal(model_estimate_text)
+                except InvalidOperation as error:
+                    raise ValueError(
+                        f"Invalid model-estimated cost in {ingredients_path}, "
+                        f"row {row_number}."
+                    ) from error
+                if (
+                    not model_estimated_cost_eur.is_finite()
+                    or model_estimated_cost_eur <= 0
+                ):
+                    raise ValueError(
+                        f"Invalid model-estimated cost in {ingredients_path}, "
+                        f"row {row_number}."
+                    )
+            elif model_estimate_status == "estimated":
+                raise ValueError(
+                    f"Missing model-estimated cost in {ingredients_path}, "
+                    f"row {row_number}."
+                )
+
             recipes.setdefault(recipe_url, []).append(
                 IngredientCost(
                     ingredient_index=ingredient_index,
@@ -140,6 +181,7 @@ def _read_ingredient_costs(
                     ),
                     amount=row.get("amount", ""),
                     cost_eur=cost_eur,
+                    model_estimated_cost_eur=model_estimated_cost_eur,
                 )
             )
     return recipes
@@ -147,14 +189,20 @@ def _read_ingredient_costs(
 
 def _recipe_cost_columns(
     ingredients: list[IngredientCost] | None,
+    model_path: Path,
+    price_model_estimator: PriceModelEstimator,
 ) -> dict[str, str]:
     if not ingredients:
         return {
             "ingredient_cost_tuples": "[]",
+            "ingredient_cost_tuples_with_estimates": "[]",
+            "ingredient_cost_tuples_model_only": "[]",
             "ingredient_price_match_pct": "",
             "main_ingredient_type": "unknown dish",
             "main_ingredient_tuple": "[]",
             "total_ingredient_cost_eur": "",
+            "total_ingredient_cost_eur_with_estimates": "",
+            "total_ingredient_cost_eur_model_only": "",
         }
 
     ordered_ingredients = sorted(
@@ -178,6 +226,54 @@ def _recipe_cost_columns(
         ]
         for ingredient in ordered_ingredients
     ]
+    ingredient_tuples_with_estimates: list[list[str | None]] = []
+    total_cost_with_estimates = Decimal("0")
+    ingredient_tuples_model_only: list[list[str | None]] = []
+    total_model_only_cost = Decimal("0")
+    model_only_estimate_count = 0
+    for ingredient in ordered_ingredients:
+        if ingredient.cost_eur is not None:
+            effective_cost = ingredient.cost_eur
+            price_source = "matched"
+        elif ingredient.model_estimated_cost_eur is not None:
+            effective_cost = ingredient.model_estimated_cost_eur
+            price_source = "model_estimated"
+        else:
+            effective_cost = None
+            price_source = "unpriced"
+        if effective_cost is not None:
+            total_cost_with_estimates += effective_cost
+        ingredient_tuples_with_estimates.append(
+            [
+                ingredient.tokenized_item,
+                ingredient.amount,
+                (
+                    format(effective_cost, "f")
+                    if effective_cost is not None
+                    else None
+                ),
+                price_source,
+            ]
+        )
+        model_cost_text, model_estimate_status = _estimate_model_cost(
+            ingredient.amount,
+            ingredient.tokenized_item,
+            ingredient.tokenized_item_translation,
+            model_path,
+            price_model_estimator,
+        )
+        model_cost = Decimal(model_cost_text) if model_cost_text else None
+        if model_cost is not None:
+            total_model_only_cost += model_cost
+            model_only_estimate_count += 1
+        ingredient_tuples_model_only.append(
+            [
+                ingredient.tokenized_item,
+                ingredient.amount,
+                format(model_cost, "f") if model_cost is not None else None,
+                model_estimate_status,
+            ]
+        )
     matched_percentage = (
         Decimal(len(matched_ingredients))
         * Decimal("100")
@@ -187,6 +283,9 @@ def _recipe_cost_columns(
         (ingredient.cost_eur for ingredient in matched_ingredients),
         start=Decimal("0"),
     ).quantize(Decimal("0.000001"))
+    total_cost_with_estimates = total_cost_with_estimates.quantize(
+        Decimal("0.000001")
+    )
     main_ingredient = max(
         matched_ingredients,
         key=lambda ingredient: ingredient.cost_eur or Decimal("0"),
@@ -212,6 +311,16 @@ def _recipe_cost_columns(
             ensure_ascii=False,
             separators=(",", ":"),
         ),
+        "ingredient_cost_tuples_with_estimates": json.dumps(
+            ingredient_tuples_with_estimates,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
+        "ingredient_cost_tuples_model_only": json.dumps(
+            ingredient_tuples_model_only,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
         "ingredient_price_match_pct": format(matched_percentage, "f"),
         "main_ingredient_type": main_ingredient_type,
         "main_ingredient_tuple": json.dumps(
@@ -220,6 +329,18 @@ def _recipe_cost_columns(
             separators=(",", ":"),
         ),
         "total_ingredient_cost_eur": format(total_cost, "f"),
+        "total_ingredient_cost_eur_with_estimates": format(
+            total_cost_with_estimates,
+            "f",
+        ),
+        "total_ingredient_cost_eur_model_only": (
+            format(
+                total_model_only_cost.quantize(Decimal("0.000001")),
+                "f",
+            )
+            if model_only_estimate_count
+            else ""
+        ),
     }
 
 
@@ -263,10 +384,20 @@ def _dish_type(ingredient: IngredientCost) -> str:
 def add_recipe_costs_to_metadata(
     scrapped_dir: Path = SCRAPPED_DIR,
     ingredients_path: Path | None = None,
+    *,
+    price_model_path: Path = DEFAULT_PRICE_MODEL,
+    price_model_estimator: PriceModelEstimator | None = None,
 ) -> tuple[int, int]:
-    """Add ingredient costs and price coverage to each yearly French metadata CSV."""
+    """Add matched, estimated, and model-only recipe costs to yearly metadata."""
     ingredients_path = ingredients_path or scrapped_dir / "ingredients.csv"
     recipe_ingredients = _read_ingredient_costs(ingredients_path)
+    if price_model_estimator is None:
+        if not price_model_path.is_file():
+            raise FileNotFoundError(
+                f"Ingredient price model not found: {price_model_path}"
+            )
+        price_model_estimator = _load_price_model_estimator()
+
     metadata_files = sorted(
         path
         for path in scrapped_dir.iterdir()
@@ -303,7 +434,11 @@ def add_recipe_costs_to_metadata(
                 for row in reader:
                     recipe_url = (row.get("url") or "").strip()
                     row.update(
-                        _recipe_cost_columns(recipe_ingredients.get(recipe_url))
+                        _recipe_cost_columns(
+                            recipe_ingredients.get(recipe_url),
+                            price_model_path,
+                            price_model_estimator,
+                        )
                     )
                     writer.writerow(row)
                     updated_rows += 1
@@ -317,16 +452,18 @@ def add_recipe_costs_to_metadata(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Add ingredient prices, match percentages, and known cost subtotals "
-            "to yearly recipe metadata CSVs."
+            "Add ingredient prices, match percentages, and model-only cost "
+            "estimates to yearly recipe metadata CSVs."
         )
     )
     parser.add_argument("--scrapped-dir", type=Path, default=SCRAPPED_DIR)
     parser.add_argument("--ingredients", type=Path)
+    parser.add_argument("--price-model", type=Path, default=DEFAULT_PRICE_MODEL)
     args = parser.parse_args(argv)
     files_updated, rows_updated = add_recipe_costs_to_metadata(
         args.scrapped_dir,
         args.ingredients,
+        price_model_path=args.price_model,
     )
     print(
         f"Updated {rows_updated:,} recipe rows across "

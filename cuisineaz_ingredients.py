@@ -6,7 +6,9 @@ import difflib
 import hashlib
 import json
 import re
+import sys
 import unicodedata
+import warnings
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -17,6 +19,7 @@ from cuisineaz_translation import IngredientTranslator
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_GROCERY_PRICES = ROOT.parent / "grocery_prices_eur.csv"
+DEFAULT_PRICE_MODEL = ROOT / "ingredient_price_model_hybrid_20epoch.pt"
 
 INGREDIENT_FIELDS = (
     "recipe_url",
@@ -32,7 +35,12 @@ INGREDIENT_FIELDS = (
     "matched_price_date",
     "cost_eur",
     "cost_status",
+    "rough estimate match",
+    "rough cost",
+    "model_estimated_cost_eur",
+    "model_estimate_status",
 )
+PriceModelEstimator = Callable[[Path, str, float, str], float]
 INGREDIENT_PAIRS_FIELD = "ingredient_pairs"
 AI_MATCH_REVIEW_FIELDS = (
     "tokenized_item",
@@ -125,6 +133,29 @@ _LEADING_ARTICLES = re.compile(
     r"^(?:de\s+|d['’]\s*|du\s+|des\s+|la\s+|le\s+|les\s+|l['’]\s*|of\s+|the\s+)",
     re.I,
 )
+_MODEL_STOP_WORDS = {
+    "a",
+    "au",
+    "aux",
+    "avec",
+    "de",
+    "des",
+    "du",
+    "en",
+    "et",
+    "la",
+    "le",
+    "les",
+    "sans",
+}
+_MODEL_SIZE_PATTERN = re.compile(
+    r"(?<![\w.])\d+(?:[.,]\d+)?\s*"
+    r"(?:kg|kgs|g|gr|ml|cl|l|pcs?|pieces?|units?|unites?|"
+    r"kilograms?|kilos?|grams?|grammes?|liters?|litres?|"
+    r"milliliters?|millilitres?|centiliters?|centilitres?)"
+    r"(?![a-z])",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -150,6 +181,15 @@ class GroceryPriceIndex:
     category_prices: dict[str, tuple[GroceryPrice, ...]]
     product_prices: dict[str, tuple[GroceryPrice, ...]]
     product_titles_by_word: dict[str, frozenset[str]]
+
+
+@dataclass(frozen=True)
+class RoughPriceEstimate:
+    title: str
+    source_type: str
+    relation: str
+    confidence: Decimal
+    prices: tuple[GroceryPrice, ...]
 
 
 _PRICE_UNITS = {
@@ -198,6 +238,29 @@ def _clean_item(value: str) -> str:
     while match := _LEADING_ARTICLES.match(item):
         item = item[match.end() :].strip()
     return item.lower()
+
+
+def _has_usable_ingredient_name(value: str) -> bool:
+    normalized = (
+        unicodedata.normalize(
+            "NFKD",
+            value.replace("œ", "oe")
+            .replace("Œ", "OE")
+            .replace("æ", "ae")
+            .replace("Æ", "AE"),
+        )
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .casefold()
+    )
+    normalized = _MODEL_SIZE_PATTERN.sub(" ", normalized)
+    normalized = re.sub(r"\bx\b", " ", normalized)
+    normalized = re.sub(r"\b\d+(?:[.,]\d+)?\s*%?", " ", normalized)
+    words = re.findall(r"[a-z0-9]+", normalized)
+    return any(
+        not word.isdigit() and word not in _MODEL_STOP_WORDS
+        for word in words
+    )
 
 
 def _normalized_name(value: str) -> str:
@@ -321,6 +384,104 @@ def load_approved_ai_matches(
             )
         approved[key] = candidates[candidate_id]
     return approved
+
+
+def load_rough_ai_matches(
+    path: Path,
+    prices: GroceryPriceIndex,
+) -> dict[tuple[str, str], RoughPriceEstimate]:
+    if not path.is_file():
+        return {}
+
+    price_candidates = {
+        _price_candidate_id(title, source_type): price_options
+        for source_type, price_groups in (
+            ("CATEGORY", prices.category_prices),
+            ("PRODUCT", prices.product_prices),
+        )
+        for title, price_options in price_groups.items()
+    }
+    rough_matches: dict[tuple[str, str], RoughPriceEstimate] = {}
+    with path.open("r", newline="", encoding="utf-8") as file:
+        reader = csv.DictReader(file)
+        if reader.fieldnames is None:
+            raise ValueError(f"Missing CSV header in {path}.")
+        for row_number, row in enumerate(reader, start=2):
+            if row.get("classification_status") != "classified":
+                continue
+            if row.get("decision", "").strip().lower() == "rejected":
+                continue
+            relation = row.get("relation", "").strip().lower()
+            if relation not in {"exact", "equivalent", "contains"}:
+                continue
+
+            candidate_id = row.get("candidate_id", "").strip()
+            if not candidate_id:
+                continue
+            try:
+                shortlist = json.loads(row.get("candidate_shortlist", ""))
+            except json.JSONDecodeError as error:
+                raise ValueError(
+                    f"Invalid candidate_shortlist in {path}, row {row_number}."
+                ) from error
+            if not isinstance(shortlist, list):
+                raise ValueError(
+                    f"Expected candidate_shortlist to be a list in {path}, "
+                    f"row {row_number}."
+                )
+            selected = [
+                candidate
+                for candidate in shortlist
+                if isinstance(candidate, dict)
+                and candidate.get("candidate_id") == candidate_id
+            ]
+            if len(selected) != 1:
+                continue
+            candidate = selected[0]
+            source_type = candidate.get("source_type")
+            title = candidate.get("title")
+            candidate_prices = price_candidates.get(candidate_id)
+            if (
+                not isinstance(source_type, str)
+                or source_type not in {"CATEGORY", "PRODUCT"}
+                or not isinstance(title, str)
+                or not title.strip()
+                or _price_candidate_id(_normalized_name(title), source_type)
+                != candidate_id
+                or candidate_prices is None
+            ):
+                continue
+
+            try:
+                confidence = Decimal(row.get("confidence", ""))
+            except InvalidOperation as error:
+                raise ValueError(
+                    f"Invalid confidence in {path}, row {row_number}."
+                ) from error
+            if not confidence.is_finite() or not Decimal("0.5") <= confidence <= 1:
+                continue
+
+            key = (
+                _normalized_name(row.get("tokenized_item", "")),
+                _normalized_name(row.get("tokenized_item_translation", "")),
+            )
+            if not key[0]:
+                raise ValueError(
+                    f"Missing ingredient name in {path}, row {row_number}."
+                )
+            estimate = RoughPriceEstimate(
+                title=title.strip(),
+                source_type=source_type,
+                relation=relation,
+                confidence=confidence,
+                prices=candidate_prices,
+            )
+            if key in rough_matches and rough_matches[key] != estimate:
+                raise ValueError(
+                    f"Conflicting rough AI matches in {path}, row {row_number}."
+                )
+            rough_matches[key] = estimate
+    return rough_matches
 
 
 def load_latest_grocery_prices(
@@ -622,6 +783,58 @@ def _ingredient_cost(
     return price, format(cost, "f"), "matched"
 
 
+def _load_price_model_estimator() -> PriceModelEstimator:
+    project_root = str(ROOT)
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+    from train_ingredient_price_model import estimate_cost
+
+    return estimate_cost
+
+
+def _estimate_model_cost(
+    amount: str,
+    item: str,
+    translated_item: str,
+    model_path: Path | None,
+    estimate_price: PriceModelEstimator | None,
+) -> tuple[str, str]:
+    if model_path is None:
+        return "", "disabled"
+    match = _AMOUNT_PATTERN.match(amount)
+    if not match:
+        return "", "unsupported_amount"
+
+    quantity = _decimal_value(match.group("number"))
+    unit = match.group("unit").strip().casefold()
+    if quantity <= 0:
+        return "", "invalid_quantity"
+    if unit not in {"g", "kg", "ml", "l", "piece", "pieces"}:
+        return "", "unsupported_unit"
+    name = translated_item.strip()
+    if not _has_usable_ingredient_name(name):
+        name = item.strip()
+    if not _has_usable_ingredient_name(name):
+        return "", "missing_name"
+    if estimate_price is None:
+        raise RuntimeError("The price-model estimator was not initialized.")
+
+    try:
+        estimated_cost = Decimal(
+            str(estimate_price(model_path, name, float(quantity), unit))
+        )
+    except ValueError as error:
+        if str(error) == "Ingredient name must contain at least one usable word.":
+            return "", "invalid_name"
+        raise
+    if not estimated_cost.is_finite() or estimated_cost <= 0:
+        raise ValueError(
+            f"Price model returned an invalid estimate for {name!r}: "
+            f"{estimated_cost}."
+        )
+    return format(estimated_cost.quantize(Decimal("0.000001")), "f"), "estimated"
+
+
 def _piece_amount(number: str) -> str:
     value = _decimal_value(number)
     unit = "piece" if value == 1 else "pieces"
@@ -736,10 +949,24 @@ def build_ingredients_dataset(
         tuple[str, str],
         tuple[GroceryPrice, ...],
     ] | None = None,
+    rough_ai_matches: Mapping[
+        tuple[str, str],
+        RoughPriceEstimate,
+    ] | None = None,
+    price_model_path: Path | None = None,
+    price_model_estimator: PriceModelEstimator | None = None,
 ) -> int:
+    if price_model_path is not None:
+        if price_model_estimator is None and not price_model_path.is_file():
+            raise FileNotFoundError(
+                f"Ingredient price model not found: {price_model_path}"
+            )
+        if price_model_estimator is None:
+            price_model_estimator = _load_price_model_estimator()
     dataset_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = dataset_path.with_name(f".{dataset_path.name}.tmp")
     row_count = 0
+    skipped_unusable_names = 0
     translations: dict[str, str] = {}
     price_matches: dict[
         tuple[str, str],
@@ -771,6 +998,9 @@ def build_ingredients_dataset(
                         for index, raw_ingredient in enumerate(ingredients, start=1):
                             ingredient = tokenize_ingredient(raw_ingredient)
                             item = ingredient.tokenized_item
+                            if not _has_usable_ingredient_name(item):
+                                skipped_unusable_names += 1
+                                continue
                             if item and item not in translations:
                                 translations[item] = translate(item)
                             translated_item = translations.get(item, "")
@@ -841,6 +1071,44 @@ def build_ingredients_dataset(
                                         matched_price = approved_price
                                         cost = approved_cost
                                         cost_status = approved_status
+                            rough_match = ""
+                            rough_cost = ""
+                            if (
+                                cost_status != "matched"
+                                and rough_ai_matches is not None
+                            ):
+                                rough_estimate = rough_ai_matches.get(
+                                    (
+                                        _normalized_name(item),
+                                        _normalized_name(translated_item),
+                                    )
+                                )
+                                if rough_estimate is not None:
+                                    _, estimate_cost, rough_status = _ingredient_cost(
+                                        ingredient.amount,
+                                        rough_estimate.prices,
+                                    )
+                                    rough_match = (
+                                        f"{rough_estimate.title} "
+                                        f"[{rough_estimate.source_type}; "
+                                        f"{rough_estimate.relation}; "
+                                        f"confidence={rough_estimate.confidence:.2f}]"
+                                    )
+                                    if rough_status == "matched":
+                                        rough_cost = estimate_cost
+                            model_estimated_cost = ""
+                            model_estimate_status = "not_needed"
+                            if cost_status != "matched":
+                                (
+                                    model_estimated_cost,
+                                    model_estimate_status,
+                                ) = _estimate_model_cost(
+                                    ingredient.amount,
+                                    item,
+                                    translated_item,
+                                    price_model_path,
+                                    price_model_estimator,
+                                )
                             writer.writerow(
                                 {
                                     "recipe_url": recipe.get("url", ""),
@@ -864,12 +1132,22 @@ def build_ingredients_dataset(
                                     ),
                                     "cost_eur": cost,
                                     "cost_status": cost_status,
+                                    "rough estimate match": rough_match,
+                                    "rough cost": rough_cost,
+                                    "model_estimated_cost_eur": model_estimated_cost,
+                                    "model_estimate_status": model_estimate_status,
                                 }
                             )
                             row_count += 1
         temporary_path.replace(dataset_path)
     finally:
         temporary_path.unlink(missing_ok=True)
+    if skipped_unusable_names:
+        warnings.warn(
+            f"Skipped {skipped_unusable_names:,} ingredient row(s) with no usable "
+            "ingredient name.",
+            stacklevel=2,
+        )
     return row_count
 
 
@@ -908,6 +1186,9 @@ def add_ingredient_pairs_to_metadata(
                             pairs = [
                                 [ingredient.amount, ingredient.tokenized_item]
                                 for ingredient in map(tokenize_ingredient, ingredients)
+                                if _has_usable_ingredient_name(
+                                    ingredient.tokenized_item
+                                )
                             ]
                         else:
                             pairs = []
@@ -929,6 +1210,9 @@ def process_ingredients(
     scrapped_dir: Path = SCRAPPED_DIR,
     translate: Callable[[str], str] | None = None,
     grocery_prices_path: Path = DEFAULT_GROCERY_PRICES,
+    *,
+    price_model_path: Path | None = None,
+    price_model_estimator: PriceModelEstimator | None = None,
 ) -> tuple[int, int]:
     metadata_files = discover_metadata_files(scrapped_dir)
     dataset_path = scrapped_dir / "ingredients.csv"
@@ -940,12 +1224,19 @@ def process_ingredients(
         scrapped_dir / "ai_ingredient_match_suggestions.csv",
         grocery_prices,
     )
+    rough_ai_matches = load_rough_ai_matches(
+        scrapped_dir / "ai_ingredient_match_suggestions.csv",
+        grocery_prices,
+    )
     ingredient_count = build_ingredients_dataset(
         metadata_files,
         dataset_path,
         translate_item,
         grocery_prices,
         approved_ai_matches,
+        rough_ai_matches,
+        price_model_path,
+        price_model_estimator,
     )
     recipe_count = add_ingredient_pairs_to_metadata(metadata_files)
     return ingredient_count, recipe_count
@@ -960,10 +1251,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--scrapped-dir", type=Path, default=SCRAPPED_DIR)
     parser.add_argument("--grocery-prices", type=Path, default=DEFAULT_GROCERY_PRICES)
+    parser.add_argument(
+        "--price-model",
+        type=Path,
+        default=DEFAULT_PRICE_MODEL,
+        help="PyTorch price model used for separate estimates on unmatched items.",
+    )
+    parser.add_argument(
+        "--no-price-model",
+        action="store_true",
+        help="Do not estimate costs for unmatched items.",
+    )
     args = parser.parse_args(argv)
     ingredient_count, recipe_count = process_ingredients(
         args.scrapped_dir,
         grocery_prices_path=args.grocery_prices,
+        price_model_path=None if args.no_price_model else args.price_model,
     )
     print(
         f"Wrote {ingredient_count:,} ingredient rows and updated "

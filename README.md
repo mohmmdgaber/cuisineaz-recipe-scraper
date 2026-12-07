@@ -71,6 +71,25 @@ After scraping, run the ingredient processor separately:
 python CuisineAZ/cuisineaz_ingredients.py
 ```
 
+By default, the processor also uses the
+`CuisineAZ/ingredient_price_model_hybrid_20epoch.pt` checkpoint to estimate
+costs for items without a confirmed grocery-price match. Install PyTorch with:
+
+```bash
+python -m pip install -r CuisineAZ/requirements-ingredient-price-model.txt
+```
+
+If the checkpoint is missing, create it from the project root with:
+
+```bash
+python CuisineAZ/train_ingredient_price_model.py train \
+  --country France \
+  --epochs 20 \
+  --model-output CuisineAZ/ingredient_price_model_hybrid_20epoch.pt
+```
+Use `--price-model PATH` to select another checkpoint or `--no-price-model` to
+disable these estimates.
+
 It reads the yearly French metadata CSVs in `CuisineAZ/scrapped/`, writes one
 row per ingredient to `CuisineAZ/scrapped/ingredients.csv`, and adds an
 `ingredient_pairs` column to each yearly French metadata file. Each pair is
@@ -82,6 +101,10 @@ millilitres (`kg`/`g`/`mg` and `l`/`cl`/`ml`). Tablespoons and teaspoons are
 converted using 15 ml per tablespoon and 5 ml per teaspoon; unqualified counted
 ingredients are recorded in pieces. Other quantities are not converted; their
 original text remains available in `ingredients.csv`.
+Entries whose tokenized name has no usable ingredient words are skipped from
+the derived `ingredients.csv` and `ingredient_pairs`; the original scraped
+ingredient list remains unchanged, and the processor reports how many entries
+it skipped.
 `tokenized_item_translation` uses a local culinary glossary for known ingredient
 phrases, then falls back to the local Argos French-to-English model. Add reviewed
 phrase corrections to `cuisineaz_translation.py`; for example, both forms of
@@ -100,8 +123,15 @@ millilitres, but are not converted to grams without ingredient-specific density
 data. The processor does not modify the English recipe translation CSVs and can
 be rerun to rebuild the dataset and pair column.
 
-Run `python extract_grocery_prices.py` from the project root to export category
-prices to `grocery_prices_eur.csv` and EUR product observations to
+The PyTorch fallback writes `model_estimated_cost_eur` and
+`model_estimate_status` separately. It does not replace `cost_eur` or change
+`cost_status`, so model predictions are not counted as confirmed grocery-price
+matches or in confirmed recipe totals. It supports metric mass/volume and piece
+amounts; unsupported quantities such as handfuls are left without a model
+estimate.
+
+Run `python CuisineAZ/extract_grocery_prices.py` from the project root to export
+category prices to `grocery_prices_eur.csv` and EUR product observations to
 `grocery_products_eur.csv`. The category-price CSV also includes product
 observations whenever the product name has a clear package size. Their
 unit prices are normalized to euros per kilogram or litre, and the package size
@@ -143,11 +173,22 @@ an interruption reuses completed classifications instead of repeating those
 model requests. The checkpoint is removed after the final CSV is successfully
 written.
 
+The ingredient processor also adds `rough estimate match` and `rough cost`
+columns to `ingredients.csv`. These are populated only for otherwise-unmatched
+ingredients when the classified candidate is present in its saved shortlist,
+exists in the current price catalog, has relation `exact`, `equivalent`, or
+`contains`, and has model confidence of at least 0.5. Rejected, unrelated, and
+no-match classifications are ignored. The rough match records the candidate,
+relation, and confidence. Rough costs use the same latest EUR unit prices and
+unit-compatibility checks as regular costs; the cost remains blank if the
+quantity is missing or units cannot be safely converted. Rough costs are kept
+separate and are not included in confirmed recipe cost totals.
+
 The product price titles can be normalized using the local Open Food Facts
 barcode export:
 
 ```bash
-./.conda/bin/python enrich_grocery_prices_with_openfoodfacts.py
+./.conda/bin/python CuisineAZ/enrich_grocery_prices_with_openfoodfacts.py
 ```
 
 This streams the large tab-separated Open Food Facts file and builds a compact
@@ -168,18 +209,36 @@ from the project root after rebuilding `ingredients.csv`:
 ```
 
 The script adds `ingredient_cost_tuples`, `ingredient_price_match_pct`,
-`main_ingredient_type`, `main_ingredient_tuple`, and
-`total_ingredient_cost_eur`. The first column is a JSON list of
-`[tokenized_item, amount, cost_eur]` arrays; unmatched costs are `null`. The
-percentage is the share of ingredient rows with `cost_status=matched`. The
-main ingredient is the highest-cost price-matched item. Its tuple is a JSON
-array of `[tokenized_item, amount, cost_eur]`; the type is assigned from food
-families such as meat, fish/seafood, vegetables, fruit, dairy/eggs, and
-grains/legumes. If no ingredient has a matched price, the type is `unknown
-dish` and the tuple is empty. The total sums matched ingredient costs only, so
-it is a partial subtotal when the percentage is below 100%. Recipes with no
-ingredient rows have blank percentage and total fields. English translation
-CSVs are not changed.
+`main_ingredient_type`, `main_ingredient_tuple`, `total_ingredient_cost_eur`,
+`ingredient_cost_tuples_with_estimates`, and
+`total_ingredient_cost_eur_with_estimates`, `ingredient_cost_tuples_model_only`,
+and `total_ingredient_cost_eur_model_only`. The original tuples and total use
+confirmed matched prices only. The new tuples use a matched price when
+available, otherwise the PyTorch estimate from `ingredients.csv`; each entry
+is `[tokenized_item, amount, cost_eur, price_source]`, where `price_source` is
+`matched`, `model_estimated`, or `unpriced`. The new total sums matched prices
+and model estimates, leaving ingredients without either price out of the sum.
+The percentage remains the share with `cost_status=matched`, not model
+coverage. The main ingredient is still the highest-cost price-matched item.
+Recipes with no ingredient rows have blank percentage and total fields.
+English translation CSVs are not changed.
+
+The model-only tuples run the PyTorch price model for every ingredient,
+including ingredients with confirmed grocery-price matches. Each entry is
+`[tokenized_item, amount, model_estimated_cost_eur, estimate_status]`.
+Ingredients the model cannot estimate retain a `null` cost and their status;
+the model-only total sums available model estimates without substituting
+confirmed prices, so the total can be partial when some amounts or units are
+unsupported. Use `--price-model PATH` to select the checkpoint; by default
+`CuisineAZ/ingredient_price_model_hybrid_20epoch.pt` is used.
+
+## Run tests
+
+From the project root:
+
+```bash
+python -m unittest discover -s CuisineAZ -v
+```
 
 ## Monthly recipe charts
 
@@ -190,8 +249,8 @@ with `python -m pip install -r requirements.txt`, then run
 metadata and `ingredients.csv`. The script reads `CuisineAZ/scrapped/` when
 that directory exists; otherwise it reads `scrapped/`. Its cost charts require
 model-enriched metadata fields that are not present in the currently tracked
-CSV files. The chart images below are generated snapshots; source datasets and
-model files are not included.
+CSV files. Chart images are generated snapshots; the raw price exports and
+14 GB Open Food Facts source remain local-only.
 
 `monthly_ingredient_amount_index_2017_2023.png` shows trailing 12-month,
 recipe-count-weighted per-portion amounts for butter, cheese, eggs, and
