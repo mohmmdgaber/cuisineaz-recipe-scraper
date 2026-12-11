@@ -1,0 +1,94 @@
+% OWNER (per task sheet): Debasis
+\section{Crawling Methodology}
+\label{sec:CrawlingMethodology}
+
+We first searched for a site that would be suitable for our needs. The main criteria were:
+
+\begin{itemize}
+    \item The site should contain recipes published from 2017 to 2023 so that we can analyze the data specifically for the COVID-19 pandemic.
+    \item The site should provide a large number of recipes for each respective year so that we have a sufficiently large sample for analysis.
+    \item The site should have a mapable sitemap containing all the recipes so that we can crawl the data easily.
+    \item The standard recipe page should be scrapable with available crawling tools and should not be protected by Cloudflare.
+\end{itemize}
+
+\subsection{Site Comparison and Selection}
+
+The table is imported from \url{../recipe_site_sitemap_statistics.csv} -That file was generated after exploring multiple sites, and running crawlibility test, i.e., checking the accessibility of each site's sitemap (Blank sells are unreported, while \texttt{NA} indicates unavailable). The data covers the period from 2017 to 2023, and the last column shows the total number of recipes available on each site. The sites are sorted by the total number of recipes available in descending order.
+
+\DTLloaddb{sitemapstatistics}{../recipe_site_sitemap_statistics.csv}
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{longtable}{@{}p{2.6cm}rrrrrrrrr@{}}
+\caption{Recipe sitemap URL counts by site and \texttt{lastmod} year}
+\label{tab:sitemap-statistics}\\
+\toprule
+Site & Total URLs & Year sum & 2017 & 2018 & 2019 & 2020 & 2021 & 2022 & 2023 \\
+\midrule
+\endfirsthead
+\caption[]{Recipe sitemap URL counts by site and \texttt{lastmod} year (continued)}\\
+\toprule
+Site & Total URLs & Year sum & 2017 & 2018 & 2019 & 2020 & 2021 & 2022 & 2023 \\
+\midrule
+\endhead
+\midrule
+\multicolumn{10}{r@{}}{\textit{Continued on next page}}\\
+\endfoot
+\bottomrule
+\endlastfoot
+\DTLforeach*{sitemapstatistics}{%
+    \siteName=site,\allURLs=total_recipe_url_entries,\yearSum=reported_year_count_sum,%
+    \lastmodA=lastmod_2017,\lastmodB=lastmod_2018,\lastmodC=lastmod_2019,%
+    \lastmodD=lastmod_2020,\lastmodE=lastmod_2021,\lastmodF=lastmod_2022,%
+    \lastmodG=lastmod_2023%
+}{%
+    \\\siteName & \allURLs & \yearSum & \lastmodA & \lastmodB & \lastmodC &
+    \lastmodD & \lastmodE & \lastmodF & \lastmodG
+}
+\end{longtable}
+\endgroup
+
+\medskip
+
+
+We ended up selecting \textbf{CuisineAZ} as our target site for crawling. The reasons for this choice are as follows: 
+\begin{itemize}
+    \item The site has a comprehensive collection of recipes from 2017 to 2023.
+    \item The site is not protected by Cloudflare, making it easier to crawl (unlike Allrecipes and BigOven, which are protected or/and require an API key).
+    \item it has at the very least 1000 recipes for each year from 2017 to 2023, which is sufficient for our analysis.
+\end{itemize}
+
+Our first option which was Allrecipes, was not suited for our requirements, as it is protected by Cloudflare, which meant that crawling the individual URLs would be too difficult with the tools we know. The second option, BigOven, was also not suitable as it requires an API key to access the data. The third option, CuisineAZ, was the best fit for our needs as it has a large number of recipes available for each year from 2017 to 2023 and is not protected by Cloudflare.
+
+The only downside of CuisineAZ is that the recipes are in French, which adds more complications regarding the next steps of textural analysis, but we try to metigate it by translating the metadata data to English.
+
+\subsection{Crawling Tools and Techniques}
+
+We used multiple steps to crawl our data from CuisineAZ, which are as follows:
+%We want to have sub-subsections for each of the steps, and we want to have a figure for each of the steps. The figure should be a screenshot of the tool we used for that step, and it should be placed in the sub-subsection for that step. The figure should have a caption that describes what the figure is showing, and it should be referenced in the text of the sub-subsection.
+
+\subsubsection{Fetching site map data}
+
+We first fetched the robots.txt to check if it contains a sitemap URL for the XML sitemap, Then we found the specific /recipies file, whilch contained all the URLs for the recipe, in addition a creation date for each, which is exactly what we needed for accurate crawling. We then mapped the URLs to an CSV file.
+
+\subsubsection{Framework used for crawling}
+
+We used selenium with chrome, Which is a web automation framework, even though the site doesn't have strong anti-crawling measures, we sat a cooldown time of 1 second between each request to avoid being blocked by the site. We also used a headless browser to avoid opening a browser window for each request, which would have been too slow.
+
+\subsubsection{Recipe metadata extraction}
+
+We used python HTMLParser to extract the recipe metadata from the HTML of each recipe page. We run the parser on each page and extract the relevant information, which we then stored in a JSON-LD format.
+
+
+% TODO (Debasis): Synthesize prior work on food purchases/behavior during
+% recessions and COVID-19. Starting points already shared in the task sheet:
+%   - Food Purchases During the Great Recession (household expenditure shifts,
+%     price sensitivity, purchasing behavior)
+%   - Changes in food choice, eating behavior, and cooking habits during
+%     COVID-19 lockdowns
+%   - Impact of COVID-19 on home food preparation and ingredient purchasing
+%   - Impact of food inflation/economic crisis on household food consumption
+%     and dietary diversity
+% Add the corresponding entries to references.bib and cite with \cite{key}.
+% Do not paste text from the sources -- summarize in your own words per the
+% group's no-AI-for-the-paper rule.

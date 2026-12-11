@@ -1,26 +1,48 @@
 % OWNER (per task sheet): Muhammed -- "Technicality section, mining hardships,
 % site of choice" (use recipe_site_sitemap_statistics.csv from the GitHub repo
 % to show the alternative sites considered and why CuisineAZ was chosen).
-\section{Data and Methodology}
+\section{Preprocessing and Data Methodology}
 \label{sec:DataMethodology}
 
-\subsection{Site Selection}
-% TODO: Why CuisineAZ over the other candidate sites in
-% recipe_site_sitemap_statistics.csv (access, sitemap coverage, language,
-% robots.txt, etc.).
+\subsection{Translation}
 
-\subsection{Data Collection}
-% TODO: Scraper overview -- sitemap-based discovery, JSON-LD recipe metadata,
-% per-year inventory (years scraped: 2020 - Debasis, 2021 - Subash,
-% 2023 - John), robots.txt compliance, rate limiting.
-
-\subsection{Known Data Caveats}
-% TODO: Document the sitemap lastmod vs. datePublished distinction -- the
-% per-year output files are bucketed by sitemap lastmod, not true publish
-% date. Note the 2021 bulk-update window (most entries clustered in a few
-% weeks in Jul-Aug 2021) and how the group decided to handle it (filtered,
-% footnoted, or analyzed separately using datePublished).
+Matched recipe metadata is translated from French to English with a locally installed Argos Translate model. The translation output is written separately from the original metadata, in files grouped by sitemap \texttt{lastmod} year. Text fields such as titles, descriptions, and recipe instructions are translated; JSON-formatted fields such as ingredients, tags, and categories retain their structure while their text values are translated. Translation runs in a background worker and is not used as a crawl cooldown: the crawler applies its request delay independently.
 
 \subsection{Ingredient Processing}
-% TODO: Tokenization, categorization method, and (once built) the ingredient
-% cost calculation (task 6) -- grocery_prices_eur.csv / extract_grocery_prices.py.
+The following steps turn recipe ingredient strings into a structured dataset for price matching and analysis:
+\begin{enumerate}
+    \item \textbf{Select and extract ingredients.} Keep recipes with a successful metadata match, parse each recipe's ingredient list, and create one record per ingredient. Preserve the raw string, recipe URL, sitemap date, and ingredient order.
+    \item \textbf{Normalize names and Seperate Quantities.} Separate quantities and units from ingredient names. (Such as: cups,spoons,ml,kg....) Parse decimal and fractional quantities, normalize all measures to metric measures, and convert all units to a standard format. Records without a usable ingredient name are skipped.
+    \item \textbf{Translate ingredient names.} Translate the cleaned names into English locally, using the ingredient glossary for selected common terms before the general translation model. Reuse translations for repeated ingredient names.
+    \item \textbf{Write analysis datasets.} Save the structured ingredient records to \texttt{ingredients.csv}, add normalized amount ingredient pairs to recipe metadata.
+    % and aggregate ingredient costs and price-match coverage back onto the recipe records.
+    \item \textbf{Prepare ingredient categories.} Before comparing ingredient trends, define and document a consistent category scheme for the normalized ingredient names, and review ambiguous or unmatched names rather than silently assigning them.
+    % \item \textbf{Match grocery prices.} Compare normalized French and English ingredient names with the EUR grocery category and product data. Use the latest available price observations and calculate an ingredient cost only when the quantity and price units are compatible.
+    % \item \textbf{Handle unresolved matches.} Use approved exact or equivalent AI matches where available. Keep rough AI matches and model-based price estimates separate from directly matched prices, with statuses identifying how each cost was obtained.
+
+\end{enumerate}
+\subsection{Ingredient Price Matching}
+The ingredients we get after the preprocessing doesn't inherinently have a cost value, so we need to estimate the cost of each ingredient to build an image of the cost of each recipe, this step is by far the most complex and time consuming step, and is essential for our textural analysis. We start by dividing the estimations into tiers, those tiers are ranked from most to least reliable to get an accurate price estimate.
+
+\subsubsection{Using a direct price database}
+
+We decided to use the biggest and most avaliable database for grocery item documentation in europe, that is avaliable for free to us, which was OpenFoodFacts prices database, which is a database that contains grocery items, and their prices, in addition to their product code. this makes it easy to parse through, we filtered it so it only includes grocery items from area codes in france, and then we crossmatched the entry with the Full OpenFoodFacts database, which contains a lot more information, such as an accurate measurement of each product which allows us to normalize the price per unit of measurement, in addition it adds columns of product category, which allows us to filter out non-food items, and also allows us to match the ingredients with their respective categories.
+
+We also used an AI model to take ingredient name as input and it outputs a list of assigned categories that are common sense, but not necessarily present in the OpenFoodFacts database, this helps a lot for the textual analysis, in addition it acts as an input for the ai price estimation model.
+
+\subsubsection{Using an AI model for price estimation}
+
+The price estimator is a supervised regression model implemented in PyTorch. It is separate from the model used to suggest ingredient categories: its purpose is to estimate a grocery unit price from observed EUR product prices. The training data is normalized to prices per kilogram, litre, or piece, and the model learns to predict the logarithm of that unit price.
+
+As input, the model uses words from the normalized product name, Open Food Facts category words, and the price unit. These features are hashed into 65,536 feature slots, We're using ReLU activations and 0.15 dropout, to produce the log-price prediction. At estimation time, the predicted price is multiplied by the requested ingredient quantity.
+
+The estimator also uses training-data medians when there is enough comparable data. It first looks for a median price for the exact normalized ingredient and unit, requiring at least three examples, and then for a category-and-unit median, requiring at least five examples. The neural network is used when neither lookup is supported. Training uses AdamW with a learning rate of 0.001 and Smooth L1 loss, with a default batch size of 1,024 and 12 epochs. A validation split grouped by product code is used to select the best checkpoint. 
+
+For the neural network alone. The median absolute percentage errors were 26.6\% and 30.6\%, respectively, and median-lookup coverage was 99.9\%. Since almost all validation cases used a median lookup, the hybrid result primarily reflects the lookup component rather than the neural network.
+
+The outputs are estimates at the end of the day, not observed transaction prices, and are used when direct price matching is unavailable, meaning the 30\% error rate is going to be diluted, since not all the ingredients are going to have an unmatched price, since the median rate of ingredient price matching from the direct price database is 60\% percent which means that the error rate from the AI estimation is only going to affect the remaining ingredients, which should be less than 20\% and in our case, where we're measuring trends that are based on the average cost of recipes, the error rate is going to be even less than that.
+
+
+\subsection{Date and Coverage Caveat}
+
+The yearly files and date-range selection use the sitemap's \texttt{lastmod} date, which records a sitemap update date and is not necessarily the recipe's original publication date. The page's \texttt{datePublished} value is retained separately; analyses should state which date field is used. In particular, the concentration of sitemap updates in 2021 should be checked before interpreting the yearly counts as recipe publication trends.

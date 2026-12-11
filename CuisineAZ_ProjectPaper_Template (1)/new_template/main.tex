@@ -1,7 +1,5 @@
-% Template adapted from the group's prior WFI project paper (GTSRB, SS 2026).
-% Fill in every [PLACEHOLDER] before submitting.
 \documentclass[10pt,a4paper]{article}
-\usepackage[colorlinks=true, citecolor=blue]{hyperref}
+\usepackage[colorlinks=true, linkcolor=black,citecolor=blue]{hyperref}
 \usepackage[utf8]{inputenc} % allow utf-8 input
 \usepackage[T1]{fontenc}    % use 8-bit T1 fonts
 \usepackage{url}            % simple URL typesetting
@@ -13,10 +11,14 @@
 \usepackage{graphicx}
 \usepackage{csquotes}
 \usepackage{float}
+\usepackage{pdflscape}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
 \usepackage{tabularx}
 \usepackage{array}
 \usepackage{ragged2e}
 \usepackage{longtable}
+\usepackage{datatool}
 \newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
 \usepackage{listings}
 \lstset{basicstyle=\ttfamily, breaklines = true}
@@ -94,7 +96,11 @@ submitted by \\[2ex]
 \newpage
 \input{Chapters/03_literature_review}
 \newpage
+\input{Chapters/09_crawling}
+\newpage
 \input{Chapters/04_data_and_methodology}
+\newpage
+\input{Chapters/10_Textural_Analysis}
 \newpage
 \input{Chapters/05_results}
 \newpage

@@ -1,0 +1,118 @@
+% OWNER (per task sheet): Debasis
+\section{Textural Analysis Techniques}
+\label{sec:TexturalAnalysisTechniques}
+
+Now we're going to describe the resulting outputs we got from the preprocessing and data methodology, which is that for each recipe in the metadata, we have extracted those features that are relevant for our analysis, and those features are the following:
+
+Figure~\ref{fig:preprocessing-cost-workflow} summarizes the translation,
+ingredient processing, categorization, price matching, and cost estimation
+steps used to prepare the analysis dataset.
+
+\clearpage
+\begin{landscape}
+\begin{figure}[p]
+    \centering
+    \resizebox{!}{0.87\textheight}{%
+        \begin{tikzpicture}[
+            flowcard/.style={
+                draw,
+                rounded corners,
+                align=left,
+                text width=9.2cm,
+                inner sep=6pt,
+                font=\small
+            },
+            source/.style={
+                flowcard,
+                text width=13cm,
+                align=center,
+                fill=gray!10
+            },
+            process/.style={flowcard, fill=blue!4},
+            data/.style={flowcard, fill=green!5},
+            decision/.style={flowcard, fill=orange!8},
+            arrow/.style={-{Stealth[length=2mm]}, thick}
+        ]
+            \node[source] (A) at (0,0) {
+                \textbf{Original Matched Recipe Metadata}\\
+                French titles, raw ingredient lists, preparation times,
+                and nutritional facts
+            };
+
+            \node[process] (T) at (-6,-3.1) {
+                \textbf{1. Recipe Metadata Translation}\\
+                Identify text-bearing fields; translate with the locally
+                installed Argos Translate model; preserve JSON structure;
+                save translated metadata separately by sitemap
+                \texttt{lastmod} year.
+            };
+            \node[process] (I) at (6,-3.1) {
+                \textbf{2. Ingredient Extraction and Normalization}\\
+                Extract ingredients from matched recipes and preserve raw
+                values, recipe URL, sitemap date, and order. Separate names,
+                quantities, and units; parse decimal and fractional amounts;
+                normalize units to metric; translate cleaned names using the
+                glossary and local model; write \texttt{ingredients.csv} and
+                normalized amount--ingredient pairs.
+            };
+
+            \node[process] (C) at (-6,-7.4) {
+                \textbf{3. Ingredient Categorization}\\
+                Define a consistent category scheme; use AI-assisted
+                categorization; review ambiguous and unmatched names.
+            };
+            \node[data] (P) at (6,-7.4) {
+                \textbf{4. Grocery Price Database Preparation}\\
+                Filter OpenFoodFacts price observations to French area codes;
+                join product records by product code; retrieve quantities and
+                categories; exclude non-food products; normalize EUR prices
+                per kilogram, litre, or piece.
+            };
+
+            \node[decision] (M) at (0,-11.2) {
+                \textbf{5. Ingredient Price Matching}\\
+                Match normalized ingredients against the prepared price data.
+                Use a suitable direct match when available; otherwise pass the
+                ingredient to the estimation stage.
+            };
+
+            \node[process] (E) at (-6,-14.8) {
+                \textbf{6. AI Price Estimation}\\
+                Estimate prices for ingredients without a suitable direct
+                match, using normalized ingredient names, category features,
+                and price units in the trained estimator.
+            };
+            \node[data] (O) at (6,-15.7) {
+                \textbf{7. Final Cost Calculation and Dataset}\\
+                Combine direct prices with estimates; calculate
+                \texttt{ingredient\_cost\_tuples\_with\_estimates} and
+                \texttt{total\_ingredient\_cost\_eur\_with\_estimates};
+                calculate \texttt{ingredient\_price\_match\_pct}; produce
+                enriched, analysis-ready recipe metadata.
+            };
+
+            \draw[arrow] (A.south west) -- (T.north);
+            \draw[arrow] (A.south east) -- (I.north);
+            \draw[arrow] (I.south) -- (C.north);
+            \draw[arrow,dashed] (C.south) -- (E.north);
+            \draw[arrow] (C.south east) -- (M.north west);
+            \draw[arrow] (P.south west) -- (M.north east);
+            \draw[arrow] (M.south west) -- node[above,sloped,font=\small]{No} (E.north east);
+            \draw[arrow] (M.south east) --
+                node[pos=0.25,above,sloped,font=\small]{Yes} (O.north west);
+            \draw[arrow,dashed] (P.east) -- (11.5,-7.4) -- (11.5,-13.0)
+                -- ([yshift=4mm]E.north east) -- (E.north east);
+            \node[font=\scriptsize,fill=white,inner sep=1pt] at (5,-13.0) {
+                training price data
+            };
+            \draw[arrow] (E.east) -- (O.west);
+        \end{tikzpicture}%
+    }
+    \caption{Workflow for processing recipe metadata and estimating recipe
+    ingredient costs. Direct prices are used when a suitable match is
+    available; the AI estimator is used for unmatched ingredients.}
+    \label{fig:preprocessing-cost-workflow}
+\end{figure}
+\end{landscape}
+\clearpage
+
