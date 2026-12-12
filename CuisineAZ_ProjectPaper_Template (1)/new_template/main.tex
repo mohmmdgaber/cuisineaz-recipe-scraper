@@ -55,7 +55,7 @@
 	\centering
 	\includegraphics[width=0.5\textwidth]{Uni_Logo.png}\par\vspace{1cm}
 	\vspace{1cm}
-	{\huge\bfseries How Have Ingredient Quantities and Categories Changed Around COVID-19? Evidence from CuisineAZ Recipes, 2017--2023\par}
+	{\huge\bfseries How Did Recipe Trends Change During COVID-19? Evidence from CuisineAZ Recipes, 2017--2023\par}
 	\vspace{1cm}
 	{\bfseries Project Paper\par}
 	{Webscraping \& Textual Analysis\par}
@@ -83,25 +83,20 @@ submitted by \\[2ex]
 
 \end{titlepage}
 
-\begin{abstract}
-\thispagestyle{empty}
-    \noindent [Abstract placeholder -- max ~250 words. State: the data source, what you investigated (recipe/ingredient patterns across COVID-19 and recession periods), the method, and the headline finding. Write this last, once the rest of the paper is drafted.]
-
-\begin{small}
-\begin{keywords}
-[keyword one]; [keyword two]; [keyword three]
-\end{keywords}
-\end{small}
-\end{abstract}
-
 \pagenumbering{Roman}
 \newpage
 \tableofcontents
 \setcounter{page}{0}
 \newpage
-\listoffigures
-\newpage
-\listoftables
+% Combined list of figures and tables
+\section*{List of Figures and Tables}
+\addcontentsline{toc}{section}{List of Figures and Tables}
+\makeatletter
+\subsection*{Figures}
+\@starttoc{lof}
+\subsection*{Tables}
+\@starttoc{lot}
+\makeatother
 \newpage
 
 \input{Chapters/01_list_of_abbreviations}
@@ -113,7 +108,6 @@ submitted by \\[2ex]
 \input{Chapters/04_data_and_methodology}
 \input{Chapters/10_Textural_Analysis}
 \input{Chapters/05_results}
-\input{Chapters/06_discussion}
 \input{Chapters/07_conclusion}
 \newpage
 

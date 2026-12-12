@@ -19,7 +19,7 @@ The table is imported from \url{../recipe_site_sitemap_statistics.csv} -That fil
 \begingroup
 \scriptsize
 \setlength{\tabcolsep}{3pt}
-\begin{longtable}{@{}p{2.6cm}rrrrrrrrr@{}}
+\begin{longtable}{@{}lrrrrrrrrr@{}}
 \caption{Recipe sitemap URL counts by site and \texttt{lastmod} year}
 \label{tab:sitemap-statistics}\\
 \toprule
@@ -42,7 +42,7 @@ Site & Total URLs & Year sum & 2017 & 2018 & 2019 & 2020 & 2021 & 2022 & 2023 \\
     \lastmodD=lastmod_2020,\lastmodE=lastmod_2021,\lastmodF=lastmod_2022,%
     \lastmodG=lastmod_2023%
 }{%
-    \\\siteName & \allURLs & \yearSum & \lastmodA & \lastmodB & \lastmodC &
+    \DTLiffirstrow{}{\\}\siteName & \allURLs & \yearSum & \lastmodA & \lastmodB & \lastmodC &
     \lastmodD & \lastmodE & \lastmodF & \lastmodG
 }
 \end{longtable}

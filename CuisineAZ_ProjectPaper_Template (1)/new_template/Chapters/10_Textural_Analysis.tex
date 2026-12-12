@@ -8,9 +8,9 @@ Figure~\ref{fig:preprocessing-cost-workflow} summarizes the translation,
 ingredient processing, categorization, price matching, and cost estimation
 steps used to prepare the analysis dataset.
 
-\begin{figure}[htbp]
+\begin{figure}[!htbp]
     \centering
-    \resizebox{\textwidth}{!}{%
+    \resizebox{0.6\textwidth}{!}{%
         \begin{tikzpicture}[
             flowcard/.style={
                 draw,
@@ -96,11 +96,12 @@ steps used to prepare the analysis dataset.
         \end{tikzpicture}%
     }
 
-    \caption{Workflow for processing recipe metadata and estimating recipe
+    \caption[Workflow for processing recipe metadata and estimating ingredient costs.]{Workflow for processing recipe metadata and estimating recipe
     ingredient costs. Direct prices are used when a suitable match is
     available; the AI estimator is used for unmatched ingredients.}
     \label{fig:preprocessing-cost-workflow}
 \end{figure}
+\FloatBarrier
 
 Now let's list the main features that we extracted as a result of this processing:
 \begin{itemize}
@@ -108,9 +109,6 @@ Now let's list the main features that we extracted as a result of this processin
     \item \textbf{Normalized quantity of each ingredient:} We normalized each ingredient's quantity into standardized units (grams, milliliters, or pieces).
     \item \textbf{Ingredient/Recipies categories:} We generated a categories column using a Qwen model that took each ingredient name and outputted a list of potential product categories. Together with the categories cross-referenced from the OpenFoodFacts dataset and the ingredient name, these categories are used to train our AI cost estimator model, In addition we made an algorithm to assign recipe types based on the ingredients and categories of each recipe.
     \item \textbf{Ingredient cost and match coverage:} Each ingredient receives a euro cost from direct grocery price matches where available, or an estimated cost from the AI model otherwise, along with normal matches.
-    \item \textbf{Recipe metadata and translations:} The yearly metadata files keep each recipe's core details in both French and English, including title, categories, tags, instructions, 
-    , dates, and nutritional values.
-
-
+    \item \textbf{Recipe metadata and translations:} The yearly metadata files keep each recipe's core details in both French and English, including title, categories, tags, instructions, dates, and nutritional values.
 \end{itemize}
 
