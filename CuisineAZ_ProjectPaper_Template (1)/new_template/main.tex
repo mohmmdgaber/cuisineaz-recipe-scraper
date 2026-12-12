@@ -30,6 +30,21 @@
 \usepackage{multirow}
 \usepackage{amssymb}
 \usepackage{natbib}
+\usepackage[a4paper, margin=1.5cm]{geometry}
+\usepackage{placeins}
+\usepackage{graphicx}
+\usepackage{caption}
+
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{0pt}
+
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\bottomfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.85}
 
 \def\keywords{\vspace{.1em}{\textit{Keywords}:\,\relax}}
 \def\endkeywords{\par}
@@ -93,23 +108,15 @@ submitted by \\[2ex]
 \newpage
 \pagenumbering{arabic}
 \input{Chapters/02_introduction}
-\newpage
 \input{Chapters/03_literature_review}
-\newpage
 \input{Chapters/09_crawling}
-\newpage
 \input{Chapters/04_data_and_methodology}
-\newpage
 \input{Chapters/10_Textural_Analysis}
-\newpage
 \input{Chapters/05_results}
-\newpage
 \input{Chapters/06_discussion}
-\newpage
 \input{Chapters/07_conclusion}
 \newpage
-\input{Chapters/08_affidavit}
-\newpage
+
 
 \bibliographystyle{plainnat}
 \bibliography{references}

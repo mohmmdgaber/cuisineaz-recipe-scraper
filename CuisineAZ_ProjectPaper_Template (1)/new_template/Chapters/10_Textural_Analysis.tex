@@ -104,12 +104,13 @@ steps used to prepare the analysis dataset.
 
 Now let's list the main features that we extracted as a result of this processing:
 \begin{itemize}
-    \item \textbf{Ingredient token:} In \texttt{ingredients.csv}, we tokenized each ingredient name and paired it with an English translation so that we can reduce duplicates and match it more easily with the price database.
-    \item \textbf{Normalized quantity of each ingredient:} We normalized each ingredient's quantity into standardized units (grams, milliliters, or pieces) from the various units used in the original recipes.
-    \item \textbf{Ingredient categories:} We generated a categories column using a Qwen model that took each ingredient name and outputted a list of potential product categories. Together with the categories cross-referenced from the OpenFoodFacts dataset and the ingredient name, these categories are used to train our AI cost estimator model.
-    \item \textbf{Ingredient cost and match coverage:} Each ingredient receives a euro cost from direct grocery price matches where available, or an estimated cost from the AI model otherwise, along with the share of ingredients directly matched per recipe.
-    \item \textbf{Recipe metadata and translations:} The yearly metadata files keep each recipe's core details in both French and English, including title, categories, tags, instructions, preparation and cooking times, yield, cuisine, dates, and nutritional values.
-    \item \textbf{Main ingredient and total recipe cost:} Each recipe includes its normalized ingredient list, the inferred main ingredient type, and the aggregated total recipe cost in euros.
+    \item \textbf{Ingredient token:} In \texttt{ingredients.csv}, we tokenized each ingredient name and paired it with an English translation.
+    \item \textbf{Normalized quantity of each ingredient:} We normalized each ingredient's quantity into standardized units (grams, milliliters, or pieces).
+    \item \textbf{Ingredient/Recipies categories:} We generated a categories column using a Qwen model that took each ingredient name and outputted a list of potential product categories. Together with the categories cross-referenced from the OpenFoodFacts dataset and the ingredient name, these categories are used to train our AI cost estimator model, In addition we made an algorithm to assign recipe types based on the ingredients and categories of each recipe.
+    \item \textbf{Ingredient cost and match coverage:} Each ingredient receives a euro cost from direct grocery price matches where available, or an estimated cost from the AI model otherwise, along with normal matches.
+    \item \textbf{Recipe metadata and translations:} The yearly metadata files keep each recipe's core details in both French and English, including title, categories, tags, instructions, 
+    , dates, and nutritional values.
+
 
 \end{itemize}
 
