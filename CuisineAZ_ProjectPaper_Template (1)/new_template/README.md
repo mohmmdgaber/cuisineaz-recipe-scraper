@@ -42,8 +42,6 @@ test-compiled locally (14 pages, no errors) -- see `sample_compiled_output.pdf`.
 - Confirm with whoever supervises this seminar that this structure/format is
   acceptable -- it matches a prior accepted WFI project paper, but formats can
   differ by course.
-- Re-check the affidavit wording against what you actually did -- don't leave
-  in a claim about AI use (or its absence) that isn't true, given the
-  no-AI-for-the-paper rule on the task sheet.
+- Re-check the affidavit wording against what you actually did.
 - Verify the bibliography placeholder entries (author/year) against the
   actual sources before citing them.

@@ -2,29 +2,85 @@
 \section{Introduction}
 \label{sec:Introduction}
 
-% TODO (John): Motivation -- why this question matters (link to recession/COVID
-% food-behavior literature at a high level; the detailed literature review lives
-% in Chapter 3).
+Recipe platforms offer a unique view on everyday food choices by individuals,
+and CuisineAZ provides a good platform to analyze these recipes. Generally,
+choices of food reflect the economic conditions and societal norms and recipes
+provide a good record of what people cook and consume. This webscraping project
+aims to analyze recipe choices and patterns over time, especially during
+recessions, COVID and after. CuisineAZ is one of the largest French recipe
+platforms for such analysis. The project scrapes recipe data and analyzes how
+recipe ingredients and characteristics have evolved over time.
 
 \subsection{Problem Statement}
-% TODO: What exactly is unknown / under-studied that this project addresses?
+\textbf{Core question:} How did recipe trends and ingredients costs change during COVID times?
+
+\noindent\textbf{Sub-questions:}
+\begin{enumerate}
+  \item Which ingredients are most frequent overall, and what is the cost trajetory for the ingredients?
+  \item Does the share of savory vs.\ dessert recipes change?
+  \item How do essential ingredient presence change?
+\end{enumerate}
+
+\noindent\textbf{Challenges and limitations:} No structured dataset exists, so
+data must be scraped, quantities are ambigious, and some publication dates may be missing or inconsistent. Also,
+older recipes may have been removed or edited.
 
 \subsection{Motivation}
-% TODO: Why CuisineAZ, why 2020/2021/2023, why ingredients/recipes as the lens.
+COVID-19 changed cooking habits (more home cooking, pantry staples, baking,
+etc.). Households were driven toward cheaper ingredients and simpler recipes.
+
+Also, dishes that are mainly eaten at resturants stopped being offered because of the lockdown, so we are curious to see if there's a trend risning for those recipies, such as: pizza, sushi.
+
+
+% TODO: add Gligoric et al. (2022) and Eftimov et al. (2020) to references.bib
+% and replace the typed citations with \citep{...}.
+``Existing evidence on pandemic-era food behaviour draws largely on
+search-volume data (Gligorić et al., 2022) or on a two-period comparison of
+recipe corpora (Eftimov et al., 2020), leaving the evolution of recipe
+characteristics over a longer window, including inflationary periods,
+unexamined.''
 
 \subsection{Research Question}
-% TODO (Subash): insert the sharpened research question/proposition here
-% (task 5). Keep it specific: name the comparison, the period(s), and the
-% metric(s) -- not just "did things change."
+% OWNER (task 5): Subash
+During the COVID period, people may have experimented with different recipes
+and ingredients and shared them online. However, it is still unclear whether
+the actual recipes posted on culinary websites changed over time. To address
+this, our paper scraped recipes from CuisineAZ.com covering 2017 to 2023. We
+compare how the quantities, category and cost of the recipe have changed over
+the period of pre-COVID (2017--Feb 2020), COVID (Mar 2020--Dec 2021) and
+post-COVID (2022--2023).
+
+To be more precise, this paper addresses the following question:
+
+\textbf{Research Question:} How did per-portion ingredient quantities, recipe
+category shares and estimated cost on CuisineAZ change across the pre-COVID,
+COVID and post-COVID periods (2017--2023)?
+
+To answer this, we ask three sub-questions:
+\begin{itemize}
+  \item \textbf{SQ1:} How did the recipe category shares change, particularly
+  dessert vs.\ savory dishes, across the pre-COVID, COVID and post-COVID
+  periods?
+  \item \textbf{SQ2:} How did the per-portion quantities of key ingredients
+  such as butter, chocolate, eggs and cheese change over the same timeframe?
+  \item \textbf{SQ3:} How did the estimated cost per portion change over the
+  same timeframe, using fixed 2026 prices?
+\end{itemize}
 
 \subsection{Approach / Solution}
-% TODO: One paragraph roadmap of how the paper answers the question
-% (scrape -> clean -> categorize ingredients -> compare periods -> discuss).
-
-\subsection{Contributions}
-This project makes the following contributions:
 \begin{enumerate}
-    \item % TODO
-    \item % TODO
-    \item % TODO
-\end{enumerate}
+
+  \item Ingredients were classified based on:
+  \begin{itemize}
+    \item \textbf{Vegan label:} vegetables, fruits, grains, nuts, seeds, legumes
+    \item \textbf{Non-vegan label:} meat, fish, seafood, dairy, eggs
+  \end{itemize}
+  \item \textbf{Period definition:} The periods for analysis were defined as
+  below:
+  \begin{itemize}
+    \item Pre-COVID: January 2017 to February 2020
+    \item COVID: March 2020 to December 2021
+    \item Post-COVID: January 2022 to December 2023
+    \item Recession period: March to June 2020
+  \end{itemize}
+ 
