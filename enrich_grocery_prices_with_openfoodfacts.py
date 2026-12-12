@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import sqlite3
+from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 from typing import Sequence
@@ -121,7 +122,8 @@ def _build_product_index(
     signature = f"{source_stat.st_size}:{source_stat.st_mtime_ns}"
     code_signature = _codes_signature(product_codes)
     try:
-        with sqlite3.connect(temporary_path) as connection:
+        with closing(sqlite3.connect(temporary_path)) as connection:
+            connection.execute("PRAGMA journal_mode = DELETE")
             connection.execute(
                 "CREATE TABLE products ("
                 "code TEXT PRIMARY KEY, product_name TEXT, generic_name TEXT, "
@@ -179,6 +181,7 @@ def _build_product_index(
                 "('source_signature', ?), ('codes_signature', ?)",
                 (signature, code_signature),
             )
+            connection.commit()
         temporary_path.replace(index_path)
     finally:
         temporary_path.unlink(missing_ok=True)
@@ -373,7 +376,7 @@ def enrich_grocery_prices(
     price_rows_written = 0
     products_enriched = 0
     try:
-        with sqlite3.connect(index_path) as connection:
+        with closing(sqlite3.connect(index_path)) as connection:
             with (
                 prices_path.open("r", newline="", encoding="utf-8") as prices_file,
                 products_path.open(
